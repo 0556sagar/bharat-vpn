@@ -145,8 +145,11 @@ class ServerFetcher private constructor() {
             }
         }
 
-        val chosen = remotes.firstOrNull { it.transport.startsWith("tcp") }
-            ?: remotes.firstOrNull()
+        val resolvedRemotes = remotes.map { remote ->
+            if (remote.transport.isBlank()) remote.copy(transport = globalTransport) else remote
+        }
+        val chosen = resolvedRemotes.firstOrNull { it.transport.startsWith("tcp") }
+            ?: resolvedRemotes.firstOrNull()
             ?: throw IllegalArgumentException("No usable remote endpoint in OpenVPN profile.")
         return chosen.copy(host = chosen.host.ifBlank { fallbackHost })
     }
