@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Application strings -->
+    <string name="app_name">BharatVPN Gaming</string>
+    <string name="connect">Connect</string>
+    <string name="disconnect">Disconnect</string>
+    <string name="scanning">Scanning India Nodes...</string>
+    <string name="testing_ping">Testing Ping &amp; Jitter...</string>
+    <string name="connected_low_ping">Connected - Low Ping Active</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="games_only">Games Only (Recommended for Low Ping)</string>
+    <string name="all_apps">All User Apps (System Apps Excluded)</string>
+    <string name="split_tunneling">Split Tunneling</string>
+    <string name="ip_checker">IP &amp; Country Checker</string>
+    <string name="server_benchmark">Re-Benchmark Nodes</string>
+    <string name="re_check_ip">Re-Check My IP</string>
+    <string name="show_system">Show System Apps</string>
+    <string name="hide_system">Hide System Apps</string>
+    <string name="games_default">Games Only (Default)</string>
+    <string name="all_default">All Apps (Default)</string>
+    <string name="search_servers">Search servers...</string>
+    <string name="no_servers_available">No servers available</string>
+    <string name="verifying">Verifying...</string>
+    <string name="verified_india">Verified: India (IN)</string>
+    <string name="not_connected_india">Not Connected to India</string>
+    <string name="public_ip">Public IP</string>
+    <string name="city">City</string>
+    <string name="region">Region</string>
+    <string name="isp">ISP</string>
+    <string name="asn">ASN</string>
+    <string name="overlay_toggle">In-Game Ping Overlay</string>
+    <string name="overlay_enabled">Enabled</string>
+    <string name="overlay_disabled">Disabled</string>
+    <string name="permission_system_alert">System Alert Window Permission</string>
+    <string name="guide_system_alert">Grant permission to show overlay</string>
+    <string name="toggle_games_only">Games Only</toggle>
+    <string name="toggle_all_apps">All Apps</toggle>
+</resources>

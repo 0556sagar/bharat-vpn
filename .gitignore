@@ -1,0 +1,28 @@
+# Build outputs
+/build
+/app/build/outputs
+
+# Local configuration
+/.gradle
+/local.properties
+/.idea
+/.vscode
+
+# Sensitive files
+*.env
+*.key
+*.pem
+
+# OS generated files
+.DS_Store
+*.swp
+
+# APK files (except in git history)
+*.apk
+*.aab
+
+# Caches
+/cache
+
+# Temp files
+/tmp

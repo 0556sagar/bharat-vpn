@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Colors for Material 3 Dark Gaming Theme -->
+    <color name="colorPrimary">#0A0A0A</color>
+    <color name="colorPrimaryVariant">#1A1A1A</color>
+    <color name="colorOnPrimary">#FFFFFF</color>
+    <color name="colorSecondary">#FF6B35</color>
+    <color name="colorSecondaryVariant">#EE5A27</color>
+    <color name="colorOnSecondary">#FFFFFF</color>
+    <color name="colorSurface">#121212</color>
+    <color name="colorOnSurface">#E0E0E0</color>
+    <color name="colorBackground">#0D0D0D</color>
+    <color name="colorError">#FF5252</color>
+
+    <!-- Gaming accent colors -->
+    <color name="emeraldGreen">#00C951</color>
+    <color name="amberYellow">#ED9D00</color>
+    <color name="redAlert">#FF4444</color>
+    <color name="saffron">#FF6B35</color>
+
+    <!-- Ping dot colors -->
+    <color name="dot_green">#00C951</color>
+    <color name="dot_amber">#ED9D00</color>
+    <color name="dot_red">#FF4444</color>
+
+    <!-- Banner/badges -->
+    <color name="badge_india">#00C951</color>
+
+    <!-- Dividers -->
+    <color name="divider_color">#333333</color>
+
+    <!-- Theme styles -->
+    <style name="Theme.BharatVPN.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="android:windowBackground">@color/colorBackground</item>
+        <item name="colorPrimary">@color/colorPrimary</item>
+        <item name="colorPrimaryDark">@color/colorPrimaryVariant</item>
+        <item name="colorAccent">@color/emeraldGreen</item>
+    </style>
+
+    <!-- Compose theme -->
+    <style name="composable">
+        <item name="android:windowIsFloating">true</item>
+        <item name="android:windowIsTranslucent">false</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowContentOverlay">@null</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:exitTransition">@null</item>
+        <item name="android:returnTransition">@null</item>
+    </style>
+</resources>

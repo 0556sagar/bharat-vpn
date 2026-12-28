@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layout xmlns:android="http://schemas.android.com/apk/res/android">
+    <androidx.core.widget.ContentFrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <!-- Draggable Ping Pill -->
+        <View
+            android:id="@+id/ping_pill"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|start"
+            android:layout_margin="16dp"
+            android:background="@drawable/pill_background"
+            android:clickable="true"
+            android:focusable="true"
+            android:elevation="8dp">
+
+            <!-- Color-coded ping dot -->
+            <View
+                android:id="@+id/ping_dot"
+                android:layout_width="12dp"
+                android:layout_height="12dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/dot_green"
+                android:elevation="4dp" />
+
+            <!-- Live ping value -->
+            <TextView
+                android:id="@+id/ping_value"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical"
+                android:layout_marginStart="4dp"
+                android:text="42 ms"
+                android:textColor="@android:color/white"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <!-- IN badge -->
+            <TextView
+                android:id="@+id/india_badge"
+                android:layout_width="24dp"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginEnd="4dp"
+                android:background="@drawable/badge_india"
+                android:gravity="center"
+                android:text="IN"
+                android:textColor="@android:color/white"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+
+            <!-- Quick action area (initially hidden, expands on tap) -->
+            <LinearLayout
+                android:id="@+id/quick_action_bar"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:orientation="vertical"
+                android:visibility="gone"
+                android:background="@drawable/pill_background"
+                android:padding="8dp">
+
+                <Button
+                    android:id="@+id/switch_node_btn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="Switch Node"
+                    android:textAllCaps="false"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/close_overlay_btn"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="X"
+                    android:textAllCaps="false"
+                    android:textSize="12sp" />
+            </LinearLayout>
+        </View>
+    </androidx.core.widget.ContentFrameLayout>
+</layout>
