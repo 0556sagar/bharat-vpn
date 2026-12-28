@@ -2,8 +2,18 @@ pluginManagement {
     repositories {
         google()
         mavenCentral()
+        gradlePluginPortal()
     }
 }
 
-rootProject.name = "bharat-vpn"
+dependencyResolutionManagement {
+    repositoriesMode.set("strict")
+    repositories {
+        google()
+        mavenCentral()
+        maven("https://jitpack.io")
+    }
+}
+
+rootProject.name = "BharatVPN"
 include(":app")

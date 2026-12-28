@@ -1,19 +1,16 @@
-name: BharatVPN CI
+name: Build & Release BharatVPN APK
 
 on:
   push:
-    branches: [ main, master ]
-  pull_request:
-    branches: [ main, master ]
+    branches: [ master, main ]
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
-
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
     steps:
       - uses: actions/checkout@v4
 
@@ -22,28 +19,24 @@ jobs:
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: 'gradle'
 
-      - name: Configure Gradle
-        run: |
-          chmod +x gradlew
-          ./gradlew --stop || true
-          sleep 2
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
+        run: gradle assembleDebug --stacktrace
 
-      - name: Rename Debug APK
+      - name: Prepare Release APK
         run: |
-          mkdir -p release-assets
-          mv app/build/outputs/apk/debug/app-debug.apk release-assets/BharatVPN-v1.0.${{ github.run_number }}.apk
+          mkdir -p release-apks
+          cp app/build/outputs/apk/debug/app-debug.apk release-apks/BharatVPN-v1.0.${{ github.run_number }}.apk
 
-      - name: Upload to GitHub Release
+      - name: Publish to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v1.0.${{ github.run_number }}
-          name: "BharatVPN v1.0.${{ github.run_number }}"
-          files: release-assets/BharatVPN-v1.0.${{ github.run_number }}.apk
-          overwrite: true
-          draft: false
-          prerelease: false
+          name: BharatVPN v1.0.${{ github.run_number }}
+          body: Automated debug APK build for BharatVPN Gaming (`com.bharatvpn.app`).
+          files: release-apks/BharatVPN-v1.0.${{ github.run_number }}.apk

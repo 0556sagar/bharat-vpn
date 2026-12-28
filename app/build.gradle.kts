@@ -1,18 +1,18 @@
 plugins {
-    id("com.android.application") version "8.1.0" apply true
-    id("org.jetbrains.kotlin.android") version "2.0.0" apply true
+    id("com.android.application") version "8.5.2" apply true
+    id("org.jetbrains.kotlin.android") version "1.9.24" apply true
 }
 
 android {
     namespace = "com.bharatvpn.app"
-    compileSdk = 35
-    targetSdk = 35
+    compileSdk = 34
+    targetSdk = 34
     minSdk = 24
 
     defaultConfig {
         applicationId = "com.bharatvpn.app"
         minSdk = 24
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0"
     }
@@ -32,7 +32,7 @@ android {
     }
 
     compose {
-        kotlinCompilerExtensionVersion = "1.5.0"
+        kotlinCompilerExtensionVersion = "1.5.14"
     }
 }
 
