@@ -67,8 +67,8 @@ jobs:
               -PsigningKeyPassword="$KEY_PASSWORD"
             cp app/build/outputs/apk/release/app-release.apk BharatVPN-${{ github.run_number }}.apk
           else
-            gradle assembleRelease --stacktrace
-            cp app/build/outputs/apk/release/app-release-unsigned.apk BharatVPN-${{ github.run_number }}-unsigned.apk
+            # The debug variant is already signed with the Android debug key and is installable.
+            cp app/build/outputs/apk/debug/app-debug.apk BharatVPN-${{ github.run_number }}-debug.apk
           fi
           test -s BharatVPN-*.apk
 
