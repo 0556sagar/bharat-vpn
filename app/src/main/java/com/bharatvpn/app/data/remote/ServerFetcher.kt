@@ -1,20 +1,30 @@
 package com.bharatvpn.app.data.remote
 
 import android.content.Context
+import android.util.Base64
 import com.bharatvpn.app.data.vpn.ServerInfo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
-import java.net.URL
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.TimeUnit
 
 /**
- * Loads VPN Gate's public OpenVPN directory.
- * India is preferred; when it has no listed relays, nearby Asian countries are shown first.
- * VPN Gate relays are volunteer-operated and availability is not guaranteed.
+ * Loads VPN Gate's public OpenVPN directory and actively checks TCP endpoints.
+ * Directory ping is only a directory-provided estimate; it is not proof that a
+ * volunteer relay is accepting connections.
  */
 class ServerFetcher private constructor() {
     companion object {
         private const val DIRECTORY_URL = "https://www.vpngate.net/api/iphone/"
+        private const val TCP_CONNECT_TIMEOUT_MS = 1_800
+        private const val MAX_PROBE_CANDIDATES = 80
+        private const val MAX_PARALLEL_PROBES = 12
         private val COUNTRY_PRIORITY = listOf(
             "IN", "SG", "BD", "NP", "TH", "MY", "ID", "LK", "KH", "VN", "PH", "JP", "KR", "TW", "HK"
         ).withIndex().associate { it.value to it.index }
@@ -28,32 +38,122 @@ class ServerFetcher private constructor() {
     }
 
     suspend fun fetchAllServers(context: Context): List<ServerInfo> = withContext(Dispatchers.IO) {
-        val connection = (URL(DIRECTORY_URL).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 20_000
-            readTimeout = 30_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "BharatVPN-Gaming/1.0 (Android)")
-            setRequestProperty("Accept", "text/csv,text/plain,*/*")
-            setRequestProperty("Cache-Control", "no-cache")
-        }
-
-        try {
-            val responseCode = connection.responseCode
-            if (responseCode !in 200..299) {
-                throw IllegalStateException("VPN Gate directory returned HTTP $responseCode")
+        val csv = java.net.URL(DIRECTORY_URL).openConnection().let { raw ->
+            val connection = raw as java.net.HttpURLConnection
+            try {
+                connection.requestMethod = "GET"
+                connection.connectTimeout = 20_000
+                connection.readTimeout = 30_000
+                connection.instanceFollowRedirects = true
+                connection.setRequestProperty("User-Agent", "BharatVPN-Gaming/1.1 (Android)")
+                connection.setRequestProperty("Accept", "text/csv,text/plain,*/*")
+                connection.setRequestProperty("Cache-Control", "no-cache")
+                val responseCode = connection.responseCode
+                if (responseCode !in 200..299) {
+                    throw IllegalStateException("VPN Gate directory returned HTTP $responseCode")
+                }
+                connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            } finally {
+                connection.disconnect()
             }
-
-            val csv = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseServers(csv)
-        } finally {
-            connection.disconnect()
         }
+
+        val candidates = parseServers(csv).take(MAX_PROBE_CANDIDATES)
+        if (candidates.isEmpty()) return@withContext emptyList()
+
+        val semaphore = Semaphore(MAX_PARALLEL_PROBES)
+        val checked = coroutineScope {
+            candidates.map { server ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit { checkReachability(server) }
+                }
+            }.awaitAll()
+        }
+
+        // Known-responsive TCP relays come first. UDP is retained because a UDP
+        // endpoint cannot be reliably validated with a simple connection probe.
+        checked.sortedWith(
+            compareBy<ServerInfo> { when (it.isReachable) { true -> 0; null -> 1; false -> 2 } }
+                .thenBy { COUNTRY_PRIORITY[it.countryCode] ?: Int.MAX_VALUE }
+                .thenBy { it.measuredLatencyMs ?: Long.MAX_VALUE }
+                .thenBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }
+        )
+    }
+
+    private data class RemoteEndpoint(val host: String, val port: Int, val transport: String)
+
+    private fun checkReachability(server: ServerInfo): ServerInfo {
+        val endpoint = runCatching {
+            val config = String(Base64.decode(server.configBase64, Base64.DEFAULT), Charsets.UTF_8)
+            parseEndpoint(config, server.address)
+        }.getOrNull() ?: return server.copy(isReachable = null)
+
+        if (!endpoint.transport.startsWith("tcp")) {
+            return server.copy(
+                port = endpoint.port,
+                protocol = "OpenVPN UDP",
+                isReachable = null
+            )
+        }
+
+        val start = System.nanoTime()
+        val reachable = runCatching {
+            Socket().use { socket ->
+                socket.tcpNoDelay = true
+                socket.connect(
+                    InetSocketAddress(endpoint.host, endpoint.port),
+                    TCP_CONNECT_TIMEOUT_MS
+                )
+                true
+            }
+        }.getOrDefault(false)
+        val latency = if (reachable) {
+            TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - start)
+        } else {
+            null
+        }
+
+        return server.copy(
+            address = endpoint.host,
+            port = endpoint.port,
+            protocol = "OpenVPN TCP",
+            isReachable = reachable,
+            measuredLatencyMs = latency
+        )
+    }
+
+    private fun parseEndpoint(config: String, fallbackHost: String): RemoteEndpoint {
+        var globalTransport = ""
+        val remotes = mutableListOf<RemoteEndpoint>()
+
+        config.lineSequence().forEach { raw ->
+            val line = raw.substringBefore("#").substringBefore(";").trim()
+            if (line.isBlank()) return@forEach
+            val parts = line.split(Regex("\\s+"))
+            when (parts[0].lowercase()) {
+                "proto" -> if (parts.size > 1) globalTransport = parts[1].lowercase()
+                "remote" -> if (parts.size >= 2) {
+                    val host = parts[1].trim()
+                    val port = parts.getOrNull(2)?.toIntOrNull() ?: 1194
+                    val transport = parts.getOrNull(3)?.lowercase()
+                        ?.takeIf { it.startsWith("tcp") || it.startsWith("udp") }
+                        ?: globalTransport
+                    if (host.isNotBlank() && port in 1..65535) {
+                        remotes += RemoteEndpoint(host, port, transport)
+                    }
+                }
+            }
+        }
+
+        val chosen = remotes.firstOrNull { it.transport.startsWith("tcp") }
+            ?: remotes.firstOrNull()
+            ?: throw IllegalArgumentException("No usable remote endpoint in OpenVPN profile.")
+        return chosen.copy(host = chosen.host.ifBlank { fallbackHost })
     }
 
     internal fun parseServers(csv: String): List<ServerInfo> {
         val lines = csv.lineSequence()
-            .map { it.trim().removeSuffix("\r") }
+            .map { it.trim().removeSuffix("\\r") }
             .filter { it.isNotBlank() && !it.startsWith("*") }
             .toList()
 
