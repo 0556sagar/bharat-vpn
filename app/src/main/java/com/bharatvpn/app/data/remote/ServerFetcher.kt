@@ -23,7 +23,7 @@ class ServerFetcher private constructor() {
     companion object {
         private const val DIRECTORY_URL = "https://www.vpngate.net/api/iphone/"
         private const val TCP_CONNECT_TIMEOUT_MS = 1_800
-        private const val MAX_PROBE_CANDIDATES = 80
+        private const val MAX_PROBE_CANDIDATES = 120
         private const val MAX_PARALLEL_PROBES = 12
         private val COUNTRY_PRIORITY = listOf(
             "IN", "SG", "BD", "NP", "TH", "MY", "ID", "LK", "KH", "VN", "PH", "JP", "KR", "TW", "HK"
@@ -58,26 +58,53 @@ class ServerFetcher private constructor() {
             }
         }
 
-        val candidates = parseServers(csv).take(MAX_PROBE_CANDIDATES)
-        if (candidates.isEmpty()) return@withContext emptyList()
+        val allServers = parseServers(csv)
+        if (allServers.isEmpty()) return@withContext emptyList()
 
+        // Keep the complete directory in the UI. Probe a country-balanced sample
+        // so early countries cannot crowd Japan and other regions out.
+        val probeCandidates = selectProbeCandidates(allServers)
         val semaphore = Semaphore(MAX_PARALLEL_PROBES)
         val checked = coroutineScope {
-            candidates.map { server ->
+            probeCandidates.map { server ->
                 async(Dispatchers.IO) {
                     semaphore.withPermit { checkReachability(server) }
                 }
             }.awaitAll()
         }
+        val checkedByAddress = checked.associateBy { it.address }
+        val merged = allServers.map { server -> checkedByAddress[server.address] ?: server }
 
-        // Known-responsive TCP relays come first. UDP is retained because a UDP
-        // endpoint cannot be reliably validated with a simple connection probe.
-        checked.sortedWith(
+        // Responsive TCP relays sort first; untested entries remain visible and searchable.
+        merged.sortedWith(
             compareBy<ServerInfo> { when (it.isReachable) { true -> 0; null -> 1; false -> 2 } }
                 .thenBy { COUNTRY_PRIORITY[it.countryCode] ?: Int.MAX_VALUE }
                 .thenBy { it.measuredLatencyMs ?: Long.MAX_VALUE }
                 .thenBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }
         )
+    }
+
+    private fun selectProbeCandidates(servers: List<ServerInfo>): List<ServerInfo> {
+        val countryQueues = servers
+            .groupBy { it.countryCode }
+            .values
+            .map { countryServers ->
+                countryServers.sortedBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }
+            }
+        val selected = ArrayList<ServerInfo>(MAX_PROBE_CANDIDATES)
+        var index = 0
+        while (selected.size < MAX_PROBE_CANDIDATES) {
+            var addedThisRound = false
+            for (countryServers in countryQueues) {
+                val candidate = countryServers.getOrNull(index) ?: continue
+                selected += candidate
+                addedThisRound = true
+                if (selected.size >= MAX_PROBE_CANDIDATES) break
+            }
+            if (!addedThisRound) break
+            index++
+        }
+        return selected
     }
 
     private data class RemoteEndpoint(val host: String, val port: Int, val transport: String)
