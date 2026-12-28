@@ -114,8 +114,10 @@ class BharatVpnService : VpnService() {
             nativeSession = session
             val started = session.connect(
                 config = decoded,
-                username = null,
-                password = null,
+                // VPN Gate's public relays require the documented shared
+                // credentials: username "vpn", password "vpn".
+                username = "vpn",
+                password = "vpn",
                 response = null,
                 keyPassword = null,
                 blockUnusedFamilies = true,
