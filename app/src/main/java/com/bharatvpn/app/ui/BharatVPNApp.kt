@@ -9,22 +9,66 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.bharatvpn.app.data.remote.ServerFetcher
+import com.bharatvpn.app.data.vpn.ServerInfo
+import kotlinx.coroutines.launch
 
 @Composable
 fun BharatVPNApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
+    var servers by remember { mutableStateOf<List<ServerInfo>>(emptyList()) }
+    var selectedServer by remember { mutableStateOf<ServerInfo?>(null) }
+    var isFetching by remember { mutableStateOf(false) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    fun refreshServers() {
+        scope.launch {
+            isFetching = true
+            errorMessage = null
+            try {
+                servers = ServerFetcher.getInstance().fetchAllServers(context)
+                if (selectedServer != null && servers.none { it.address == selectedServer?.address }) {
+                    selectedServer = null
+                }
+            } catch (error: Exception) {
+                errorMessage = error.message ?: "Unable to load the free server directory."
+            } finally {
+                isFetching = false
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) { refreshServers() }
+
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("BharatVPN Gaming", style = MaterialTheme.typography.headlineSmall)
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Servers") })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Settings") })
         }
-        if (selectedTab == 0) IndiaServersScreen(null, {}, false) else SettingsScreen()
+        if (selectedTab == 0) {
+            IndiaServersScreen(
+                servers = servers,
+                selectedServer = selectedServer,
+                onServerSelected = { selectedServer = it },
+                isFetching = isFetching,
+                errorMessage = errorMessage,
+                onRefresh = ::refreshServers
+            )
+        } else {
+            SettingsScreen()
+        }
     }
 }
