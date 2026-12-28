@@ -83,6 +83,8 @@ class BharatVpnService : VpnService() {
 
                 activeServerName = server
                 cleanupStarted.set(false)
+                VpnConnectionState.clearLogs()
+                VpnConnectionState.addLog("Starting connection to $server")
                 VpnConnectionState.publish(
                     VpnConnectionStatus.CONNECTING,
                     server,
@@ -386,6 +388,7 @@ class BharatVpnService : VpnService() {
 
     private inner class EngineCallbacks : NativeCallbacks {
         override fun onEngineEvent(name: String, info: String, error: Boolean, fatal: Boolean) {
+            VpnConnectionState.addLog("ENGINE EVENT $name error=$error fatal=$fatal ${info.take(900)}")
             when (name) {
                 "CONNECTED" -> {
                     VpnConnectionState.publish(
@@ -411,14 +414,21 @@ class BharatVpnService : VpnService() {
         }
 
         override fun onEngineLog(line: String) {
-            // The native bridge sanitizes credential-bearing lines before this callback.
+            // Native bridge sanitizes secrets; apply a second redaction layer before UI storage.
+            VpnConnectionState.addLog(line)
             android.util.Log.i("BharatVPN-OpenVPN", line.take(1000))
         }
 
         override fun onTunEstablish(configJson: String): Int = establishTun(configJson)
 
-        override fun onProtectSocket(fd: Int): Boolean =
-            runCatching { protect(fd) }.getOrDefault(false)
+        override fun onProtectSocket(fd: Int): Boolean {
+            val result = runCatching { protect(fd) }.getOrElse {
+                VpnConnectionState.addLog("Socket protection callback failed: ${it.javaClass.simpleName}: ${it.message}")
+                false
+            }
+            if (!result) VpnConnectionState.addLog("Socket protection returned false (fd=$fd)")
+            return result
+        }
 
         override fun onChallenge(
             challenge: String,
@@ -426,6 +436,7 @@ class BharatVpnService : VpnService() {
             responseRequired: Boolean,
             stateId: String
         ) {
+            VpnConnectionState.addLog("Authentication challenge requested by server; interactive challenge is not supported.")
             failAndStop("This VPN Gate server requires an additional login challenge.")
         }
     }
