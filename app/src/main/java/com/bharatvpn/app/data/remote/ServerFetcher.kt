@@ -237,7 +237,7 @@ class ServerFetcher private constructor() {
                         ?.let { fields.getOrNull(it)?.trim()?.toFloatOrNull() } ?: 0f
                 )
             }
-            .distinctBy { it.address }
+            .distinctBy { it.configBase64 }
             .sortedWith(
                 compareBy<ServerInfo> { COUNTRY_PRIORITY[it.countryCode] ?: Int.MAX_VALUE }
                     .thenBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }

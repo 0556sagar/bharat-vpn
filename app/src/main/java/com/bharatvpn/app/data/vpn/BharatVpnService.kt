@@ -29,6 +29,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.net.InetAddress
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Android VpnService that owns the TUN interface and one OpenVPN 3 Core session.
@@ -62,6 +63,8 @@ class BharatVpnService : VpnService() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val cleanupStarted = AtomicBoolean(false)
     private val decryptFailureHandled = AtomicBoolean(false)
+    private val socketProtectCalls = AtomicInteger(0)
+    private val socketProtectSuccesses = AtomicInteger(0)
 
     @Volatile private var nativeSession: NativeSession? = null
     @Volatile private var activeServerName: String = "VPN Gate"
@@ -86,6 +89,8 @@ class BharatVpnService : VpnService() {
                 activeServerName = server
                 cleanupStarted.set(false)
                 decryptFailureHandled.set(false)
+                socketProtectCalls.set(0)
+                socketProtectSuccesses.set(0)
                 lastEngineFailure = null
                 VpnConnectionState.clearLogs()
                 VpnConnectionState.addLog("Starting connection to $server")
@@ -466,6 +471,16 @@ class BharatVpnService : VpnService() {
                 )
                 val session = nativeSession
                 serviceScope.launch {
+                    // Capture diagnostics before stopping the engine. This helps
+                    // distinguish a data-channel key mismatch from a protected-
+                    // socket or tunnel-routing problem without exposing secrets.
+                    val info = runCatching { session?.connectionInfoJson() }.getOrNull()
+                    val stats = runCatching { session?.statsJson() }.getOrNull()
+                    VpnConnectionState.addLog(
+                        "DECRYPT_DIAGNOSTICS socketProtect=" + socketProtectSuccesses.get() + "/" +
+                            socketProtectCalls.get() + " connectionInfo=" + (info ?: "unavailable") +
+                            " stats=" + (stats ?: "unavailable")
+                    )
                     runCatching { session?.disconnect() }
                 }
             }
@@ -474,11 +489,17 @@ class BharatVpnService : VpnService() {
         override fun onTunEstablish(configJson: ByteArray): Int = establishTun(String(configJson, Charsets.UTF_8))
 
         override fun onProtectSocket(fd: Int): Boolean {
+            socketProtectCalls.incrementAndGet()
             val result = runCatching { protect(fd) }.getOrElse {
                 VpnConnectionState.addLog("Socket protection callback failed: ${it.javaClass.simpleName}: ${it.message}")
                 false
             }
-            if (!result) VpnConnectionState.addLog("Socket protection returned false (fd=$fd)")
+            if (result) {
+                socketProtectSuccesses.incrementAndGet()
+                VpnConnectionState.addLog("Underlying VPN socket protected successfully (fd=$fd)")
+            } else {
+                VpnConnectionState.addLog("Socket protection returned false (fd=$fd)")
+            }
             return result
         }
 

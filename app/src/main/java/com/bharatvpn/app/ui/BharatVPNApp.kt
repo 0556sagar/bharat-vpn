@@ -87,16 +87,19 @@ fun BharatVPNApp() {
                 val latestServers = ServerFetcher.getInstance().fetchAllServers(context)
                 servers = latestServers
 
-                val currentAddress = selectedServer?.address
-                val currentStillListed = currentAddress != null &&
-                    latestServers.any { it.address == currentAddress }
+                val currentProfile = selectedServer?.configBase64
+                val currentStillListed = currentProfile != null &&
+                    latestServers.any { it.configBase64 == currentProfile }
 
                 if (!currentStillListed) {
-                    val replacement = latestServers.firstOrNull()
+                    // Prefer a relay whose TCP port answered, but retain UDP and
+                    // unprobed entries as a fallback instead of selecting none.
+                    val replacement = latestServers.firstOrNull { it.isReachable == true }
+                        ?: latestServers.firstOrNull()
                     selectedServer = replacement
-                    autoSwitched = currentAddress != null && replacement != null
+                    autoSwitched = currentProfile != null && replacement != null
                 } else {
-                    selectedServer = latestServers.firstOrNull { it.address == currentAddress }
+                    selectedServer = latestServers.firstOrNull { it.configBase64 == currentProfile }
                 }
             } catch (error: Exception) {
                 errorMessage = error.message ?: "Unable to refresh the free server directory."

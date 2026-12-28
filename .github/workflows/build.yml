@@ -2,7 +2,7 @@ name: Build & Release BharatVPN APK
 
 on:
   push:
-    branches: [master, main, feature/openvpn3-native-engine, fix/openvpn-engine-bytearray-update]
+    branches: [master, main, feature/openvpn3-native-engine, fix/openvpn-engine-bytearray-update, fix/server-directory-visibility]
   workflow_dispatch:
 
 permissions:

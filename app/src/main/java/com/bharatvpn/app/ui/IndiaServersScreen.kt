@@ -37,19 +37,19 @@ fun IndiaServersScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val normalizedQuery = searchQuery.trim()
-    // Show only endpoints that answered the latest active TCP socket check.
-    // This does not prove OpenVPN authentication or a stable data tunnel.
-    val responsiveServers = remember(servers) { servers.filter { it.isReachable == true } }
-    val visibleServers = remember(responsiveServers, normalizedQuery) {
-        if (normalizedQuery.isBlank()) responsiveServers
-        else responsiveServers.filter { server ->
+    // TCP probing is only a transport hint. Keep UDP and unprobed relays visible;
+    // neither an open TCP port nor a directory ping proves a working VPN tunnel.
+    val allServers = servers
+    val visibleServers = remember(allServers, normalizedQuery) {
+        if (normalizedQuery.isBlank()) allServers
+        else allServers.filter { server ->
             server.serverName.contains(normalizedQuery, ignoreCase = true) ||
                 server.city.contains(normalizedQuery, ignoreCase = true) ||
                 server.countryCode.contains(normalizedQuery, ignoreCase = true) ||
                 server.address.contains(normalizedQuery, ignoreCase = true)
         }
     }
-    val hasIndiaServers = responsiveServers.any { it.countryCode.equals("IN", ignoreCase = true) }
+    val hasIndiaServers = allServers.any { it.countryCode.equals("IN", ignoreCase = true) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Free servers", style = MaterialTheme.typography.titleLarge)
@@ -65,26 +65,19 @@ fun IndiaServersScreen(
             placeholder = { Text("Country, country code, server name or IP") }
         )
 
-        val reachableTcpCount = responsiveServers.size
+        val reachableTcpCount = allServers.count { it.isReachable == true }
+        val unreachableTcpCount = allServers.count { it.isReachable == false }
+        val untestedCount = allServers.size - reachableTcpCount - unreachableTcpCount
         Text(
-            "${reachableTcpCount} server(s) passed the latest TCP reachability check • all countries",
+            "${allServers.size} servers • ${reachableTcpCount} TCP responding • ${untestedCount} untested • ${unreachableTcpCount} not responding",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (servers.isNotEmpty() && reachableTcpCount == 0) {
-            Text(
-                "No server passed the latest TCP reachability check. Offline/unreachable listings are hidden. Tap Refresh to check again.",
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        if (reachableTcpCount > 0) {
-            Text(
-                "Only TCP-responsive servers are shown. This check does not guarantee OpenVPN login, a stable tunnel, or working internet; the app verifies those only after you connect.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
+        Text(
+            "All directory entries remain selectable. TCP status only checks whether a port accepts a socket; actual VPN login and data traffic are verified during connection.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
 
         if (servers.isNotEmpty() && !hasIndiaServers) {
             Text(
@@ -114,16 +107,10 @@ fun IndiaServersScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-        } else if (responsiveServers.isEmpty()) {
-            Text(
-                "No TCP-responsive servers are available in the current check. The full directory is intentionally hidden so offline listings are not presented as available.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
         } else {
             if (visibleServers.isEmpty()) {
                 Text(
-                    "No responsive servers match \"$normalizedQuery\". Try a country name (Japan), country code (JP), server name or IP.",
+                    "No servers match \"$normalizedQuery\". Try a country name (Japan), country code (JP), server name or IP.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -134,8 +121,8 @@ fun IndiaServersScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(visibleServers, key = { it.address }) { server ->
-                    val isSelected = selectedServer?.address == server.address
+                    items(visibleServers, key = { it.configBase64 }) { server ->
+                    val isSelected = selectedServer?.configBase64 == server.configBase64
                     Card(Modifier.fillMaxWidth()) {
                         Column(
                             Modifier.fillMaxWidth().padding(16.dp),
@@ -150,13 +137,13 @@ fun IndiaServersScreen(
                                     Text(server.city + " (" + server.countryCode + ")")
                                     Text(
                                         when (server.isReachable) {
-                                            true -> "TCP responding • ${server.measuredLatencyMs ?: "?"} ms • VPN not yet verified"
-                                            false -> "TCP port not responding • may be offline"
-                                            null -> "Reachability not checked"
+                                            true -> "TCP responding • ${server.measuredLatencyMs ?: "?"} ms • VPN not verified"
+                                            false -> if (server.protocol.contains("UDP", ignoreCase = true)) "UDP relay • TCP probe not applicable" else "TCP not responding • may be offline"
+                                            null -> if (server.protocol.contains("UDP", ignoreCase = true)) "UDP relay • not probed" else "Not checked yet • may still connect"
                                         },
                                         color = when (server.isReachable) {
                                             true -> MaterialTheme.colorScheme.primary
-                                            false -> MaterialTheme.colorScheme.error
+                                            false -> if (server.protocol.contains("UDP", ignoreCase = true)) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                             null -> MaterialTheme.colorScheme.onSurfaceVariant
                                         },
                                         style = MaterialTheme.typography.bodySmall
