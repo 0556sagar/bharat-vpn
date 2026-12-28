@@ -1,7 +1,6 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.android")
-    id("com.bizzer11s9s.gradle.libsu")
+    id("com.android.application") version "8.1.0" apply true
+    id("org.jetbrains.kotlin.android") version "2.0.0" apply true
 }
 
 android {
@@ -27,10 +26,6 @@ android {
         jvmTarget = "1.8"
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.0"
-    }
-
     buildFeatures {
         viewBinding = true
         compose = true
@@ -42,23 +37,10 @@ android {
 }
 
 dependencies {
-    // Jetpack Compose Material 3
     implementation("androidx.compose.material3:material3:1.3.0-rc02")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.3.0-rc02")
-
-    // Lifecycle and viewmodel
+    implementation("androidx.compose.ui:ui:compose-bom:1.3.0-rc02")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.0")
-
-    // Material icons
     implementation("androidx.compose.material:material-icons-core:1.3.0-rc02")
-
-    // Coroutines
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
-
-    // OK HTTP client for network requests
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-
-    // JSON parsing
-    implementation("com.google.code.gson:gson:2.10.1")
 }
