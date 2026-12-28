@@ -46,7 +46,7 @@
 
         <!-- VPN Service -->
         <service
-            android:name=".vpn.BharatVpnService"
+            android:name=".data.vpn.BharatVpnService"
             android:exported="false"
             android:permission="android.permission.BIND_VPN_SERVICE">
             <intent-filter>
@@ -63,17 +63,6 @@
                 <action android:name="com.bharatvpn.app.OVERLAY_PING_SERVICE" />
             </intent-filter>
         </service>
-
-        <!-- Intent receivers for VPN control -->
-        <receiver
-            android:name=".ui.MainActivity"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.bharatvpn.app.CONNECT_TOGGLE" />
-                <action android:name="com.bharatvpn.app.DISCONNECT" />
-                <action android:name="com.bharatvpn.app.SHOW_OVERLAY" />
-            </intent-filter>
-        </receiver>
 
     </application>
 
