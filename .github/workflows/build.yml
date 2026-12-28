@@ -32,11 +32,6 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Setup GitHub credentials for release
-        uses: actions/create-github-app-token@v1
-        with:
-          payload: '{{"private_key":"{{secrets.GITHUB_PRIVATE_KEY}}","app_id":"{{secrets.GITHUB_APP_ID}}"}}'
-
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
@@ -46,13 +41,18 @@ jobs:
           echo "$SIGNING_KEY" > signing.jks
           gradle assembleRelease --stacktrace -PsigningKey="$SIGNING_KEY" -PsigningStorePassword="${{ secrets.SIGNING_STORE_PASSWORD }}" -PsigningKeyPassword="${{ secrets.SIGNING_KEY_PASSWORD }}"
 
-      - name: Upload APK artifacts
+      - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: BharatVPN-APKs
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            **/app/build/outputs/apk/release/*.apk
+          name: BharatVPN-Debug-APK
+          path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Release APK artifact
+        if: github.event_name != 'pull_request' && contains(github.secrets.SIGNING_KEY, 'BEGIN')
+        uses: actions/upload-artifact@v4
+        with:
+          name: BharatVPN-Release-APK
+          path: app/build/outputs/apk/release/app-release.apk
 
       - name: Create GitHub Release
         if: github.ref == 'refs/heads/main' && contains(github.secrets.SIGNING_KEY, 'BEGIN')
@@ -80,6 +80,4 @@ jobs:
 
             ---
             *Automated release for BharatVPN Gaming*
-          files: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/release/app-release.apk
+          files: app/build/outputs/apk/release/app-release.apk
