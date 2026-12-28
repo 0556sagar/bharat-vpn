@@ -17,11 +17,13 @@
 
     <!-- Query all packages to detect installed games -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
-        android:maxSdkVersion="32" />
+        android:maxSdkVersion="33" />
 
     <!-- Foreground service permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
 
     <application
         android:allowBackup="true"
@@ -56,11 +58,23 @@
         <service
             android:name=".overlay.OverlayPingService"
             android:exported="false"
-            android:foregroundServiceType="dataTransfer">
+            android:foregroundServiceType="dataTransfer"
+            android:directBootAware="true">
             <intent-filter>
                 <action android:name="com.bharatvpn.app.OVERLAY_PING_SERVICE" />
             </intent-filter>
         </service>
+
+        <!-- Intent receivers for VPN control -->
+        <receiver
+            android:name=".ui.MainActivity"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.bharatvpn.app.CONNECT_TOGGLE" />
+                <action android:name="com.bharatvpn.app.DISCONNECT" />
+                <action android:name="com.bharatvpn.app.SHOW_OVERLAY" />
+            </intent-filter>
+        </receiver>
 
     </application>
 

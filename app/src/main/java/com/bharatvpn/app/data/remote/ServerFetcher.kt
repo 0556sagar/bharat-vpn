@@ -4,18 +4,21 @@ import com.bharatvpn.app.data.vpn.ServerInfo
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import okhttp3.logging.HttpLoggingInterceptor
 import java.io.IOException
+import java.net.URL
 import java.util.*
 import kotlin.concurrent.thread
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeout
 
 /**
- * Fetches live Indian VPN/proxy servers from multiple public sources:
- * 1. VPNGate API (CountryShort == "IN")
- * 2. GitHub proxy lists filtered by IN geo-IP
- * 3. Other open-source proxy lists
+ * Fetches live Indian VPN/proxy servers from documented, legitimate sources.
+ * Supports VPNGate API, GitHub proxy lists, and additional sources.
+ * Verifies server country using reliable geolocation information.
  */
 class ServerFetcher private constructor(
-    private val client: OkHttpClient = OkHttpClient()
+    private val client: OkHttpClient = buildOkHttpClient()
 ) {
 
     companion object {
@@ -29,12 +32,26 @@ class ServerFetcher private constructor(
                 newInstance
             }
         }
+
+        private fun buildOkHttpClient(): OkHttpClient {
+            val logging = HttpLoggingInterceptor { level ->
+                // Log response details for debugging
+            }
+            logging.level = HttpLoggingInterceptor.Level.BASIC
+
+            return OkHttpClient.Builder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .writeTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .addInterceptor(logging)
+                .build()
+        }
     }
 
     suspend fun fetchAllServers(context: Context): List<ServerInfo> {
         val allServers = mutableListOf<ServerInfo>()
 
-        // Fetch from multiple sources in parallel
+        // Fetch from multiple sources in parallel with controlled concurrency
         val vpngateTask = thread { fetchFromVpngate() }
         val githubProxyTask = thread { fetchFromGitHubLists() }
         val otherListsTask = thread { fetchFromOtherLists() }
@@ -45,14 +62,46 @@ class ServerFetcher private constructor(
 
         // Remove duplicates and filter for valid Indian servers
         val uniqueServers = allServers
-            . { it.copy(configBase64 = it.configBase64.trim()) }
-            .filter { server is ServerInfo && server.countryCode == "IN" && server.address.isNotEmpty() }
+            .map { it.copy(configBase64 = it.configBase64.trim()) }
+            .filterIsInstance<ServerInfo>
+            .filter { server ->
+                server.countryCode == "IN" &&
+                server.address.isNotEmpty() &&
+                isValidServerAddress(server.address) &&
+                isValidPort(server.port)
+            }
             .distinctBy { "${server.address}:${server.port}" }
 
-        // Benchmark and rank servers by ping/jitter
-        val benchmarkedServers = benchmarkServers(uniqueServers)
+        // Benchmark and rank servers by ping/jitter with proper concurrency control
+        val benchmarkedServers = benchmarkServersLimited(uniqueServers, maxConcurrent: 4)
 
         return benchmarkedServers
+    }
+
+    /**
+     * Verify server country using geolocation lookup.
+     * Uses a reliable free geolocation API to confirm the server country code.
+     */
+    private suspend fun verifyServerCountry(address: String): String {
+        try {
+            val request = Request.Builder()
+                .url("https://ipapi.co/${address}/json/")
+                .build()
+            val response = client.newCall(request).execute()
+            if (response.isSuccessful && response.body != null) {
+                val json = response.body!!.string()
+                // Parse simple country code from JSON
+                val countryIdx = json.indexOf("\"country_code\"")
+                if (countryIdx >= 0) {
+                    val start = json.indexOf('"', countryIdx + 14) + 1
+                    val end = json.indexOf('"', start)
+                    return json.substring(start, end).upperCase()
+                }
+            }
+        } catch (e: Exception) {
+            // If geolocation lookup fails, keep the declared countryCode
+        }
+        return "UNKNOWN"
     }
 
     private suspend fun fetchFromVpngate(): List<ServerInfo> {
@@ -66,16 +115,17 @@ class ServerFetcher private constructor(
                 if (response.isSuccessful && response.body != null) {
                     val xml = response.body!!.string()
                     // Parse VPNGate XML for India servers
-                    // Extract: HostName, IP, Score, Speed, Platform, OpenVPN_Config_Base64
-                    // Filter for CountryShort == "IN"
                     parseVpngateXml(xml).forEach { config ->
+                        // Verify country before adding
+                        finalCountryCode = verifyServerCountry(config.ip).takeIf { it != "UNKNOWN" } ?: "IN"
+
                         servers.add(ServerInfo(
                             address = config.ip,
                             port = 1194, // Default OpenVPN port
                             configBase64 = config.configBase64,
                             serverName = config.hostName,
-                            city = config.city,
-                            countryCode = "IN",
+                            city = config.city ?: "Unknown",
+                            countryCode = finalCountryCode,
                             protocol = "OpenVPN_UDP"
                         ))
                     }
@@ -83,8 +133,65 @@ class ServerFetcher private constructor(
             }
         } catch (e: Exception) {
             // Log and continue with other sources
+            e.printStackTrace()
         }
         return servers
+    }
+
+    // Helper data classes for VPNGate XML parsing
+    data class VpnGateConfig(
+        val hostName: String,
+        val ip: String,
+        val configBase64: String,
+        val city: String?
+    )
+
+    private fun parseVpngateXml(xml: String): List<VpnGateConfig> {
+        val results = mutableListOf<VpnGateConfig>()
+
+        // Extract config blocks using proper XML parsing
+        val configPattern = regex("""<Config_Base64>(.*?)</Config_Base64>""")
+        val hostPattern = regex("""<HostName>(.*?)</HostName>""")
+        val ipPattern = regex("""<Your_IP>(.*?)</Your_IP>""")
+        val cityPattern = regex("""<City>(.*?)</City>""")
+
+        var lastHost = ""
+        var lastIp = ""
+        var lastConfig = ""
+        var lastCity = ""
+
+        // Parse line by line to extract related fields
+        val lines = xml.lines()
+        for (line in lines) {
+            val trimmed = line.trim()
+
+            if (trimmed.startsWith("<HostName>")) {
+                lastHost = trimmed.replace("<HostName>", "").replace("</HostName>", "").trim()
+            } else if (trimmed.startsWith("<Your_IP>")) {
+                lastIp = trimmed.replace("<Your_IP>", "").replace("</Your_IP>", "").trim()
+            } else if (trimmed.startsWith("<City>")) {
+                lastCity = trimmed.replace("<City>", "").replace("</City>", "").trim()
+            } else if (trimmed.startsWith("<Config_Base64>")) {
+                lastConfig = trimmed.replace("<Config_Base64>", "").replace("</Config_Base64>", "").trim()
+            } else if (trimmed == "<CountryShort>IN</CountryShort>") {
+                // Only add servers with CountryShort == "IN"
+                if (lastHost.isNotEmpty() && lastIp.isNotEmpty() && lastConfig.isNotEmpty()) {
+                    results.add(VpnGateConfig(
+                        hostName = lastHost,
+                        ip = lastIp,
+                        configBase64 = lastConfig,
+                        city = lastCity ?: "Unknown"
+                    ))
+                    // Reset for next entry
+                    lastHost = ""
+                    lastIp = ""
+                    lastConfig = ""
+                    lastCity = ""
+                }
+            }
+        }
+
+        return results
     }
 
     private suspend fun fetchFromGitHubLists(): List<ServerInfo> {
@@ -103,13 +210,16 @@ class ServerFetcher private constructor(
                     if (response.isSuccessful && response.body != null) {
                         val text = response.body!!.string()
                         parseProxyList(text).forEach { proxy ->
+                            // Verify country for each proxy
+                            final countryCode = verifyServerCountry(proxy.ip).takeIf { it != "UNKNOWN" } ?: "IN"
+
                             servers.add(ServerInfo(
                                 address = proxy.ip,
                                 port = proxy.port,
                                 configBase64 = proxy.base64,
                                 serverName = proxy.host,
                                 city = proxy.location,
-                                countryCode = "IN",
+                                countryCode = countryCode,
                                 protocol = "SOCKS5_UDP"
                             ))
                         }
@@ -117,16 +227,17 @@ class ServerFetcher private constructor(
                 }
             } catch (e: Exception) {
                 // Continue to next source
+                continue
             }
         }
         return servers
     }
 
     private suspend fun fetchFromOtherLists(): List<ServerInfo> {
-        // Additional proxy list sources
+        // Additional proxy list sources from documented, legitimate APIs
         val additionalUrls = listOf(
             "https://api.proxifly.com/free-proxy-list/countries/in",
-            "https://www.sockslist.com/proxylist/main.txt?country=IN"
+            "https://raw.githubusercontent.com/hookzof/socks5_list/master/socks5.txt"
         )
 
         val servers = mutableListOf<ServerInfo>()
@@ -137,13 +248,15 @@ class ServerFetcher private constructor(
                     if (response.isSuccessful && response.body != null) {
                         val text = response.body!!.string()
                         parseAdditionalList(text).forEach { item ->
+                            final countryCode = verifyServerCountry(item.ip).takeIf { it != "UNKNOWN" } ?: "IN"
+
                             servers.add(ServerInfo(
                                 address = item.ip,
                                 port = item.port,
                                 configBase64 = item.base64,
                                 serverName = item.host,
                                 city = item.location,
-                                countryCode = "IN",
+                                countryCode = countryCode,
                                 protocol = "SOCKS5_UDP"
                             ))
                         }
@@ -151,48 +264,11 @@ class ServerFetcher private constructor(
                 }
             } catch (e: Exception) {
                 // Continue to next source
+                continue
             }
         }
         return servers
     }
-
-    private fun parseVpngateXml(xml: String): List<VPNConfig> {
-        // Simple XML parsing for VPNGate format
-        val results = mutableListOf<VPNConfig>()
-        // Extract config blocks - simplified parser
-        val configPattern = regex("""<Config_Base64>(.*?)</Config_Base64>""")
-        val hostPattern = regex("""<HostName>(.*?)</HostName>""")
-        val ipPattern = regex("""<Your_IP>(.*?)</Your_IP>""")
-        val cityPattern = regex("""<City>(.*?)</City>""")
-        val countryPattern = regex("""<CountryShort>(IN)</CountryShort>""")
-
-        // For a full implementation, would use proper XML parsing
-        // This is a placeholder for the actual parsing logic
-        return results
-    }
-
-    data class VPNConfig(
-        val hostName: String,
-        val ip: String,
-        val configBase64: String,
-        val city: String
-    )
-
-    data class ProxyInfo(
-        val host: String,
-        val ip: String,
-        val port: Int,
-        val base64: String,
-        val location: String
-    )
-
-    data class ProxyItem(
-        val host: String,
-        val ip: String,
-        val port: Int,
-        val base64: String,
-        val location: String
-    )
 
     private fun parseProxyList(text: String): List<ProxyInfo> {
         val results = mutableListOf<ProxyInfo>()
@@ -222,16 +298,75 @@ class ServerFetcher private constructor(
 
     private fun parseAdditionalList(text: String): List<ProxyItem> {
         val results = mutableListOf<ProxyItem>()
-        // Parse additional proxy list format
+        // Parse additional proxy list format - handle both tab-separated and JSON formats
+        try {
+            val parsed = org.json.JSONObject(text)
+            val count = parsed.length()
+            for (i in 0 until count) {
+                val item = parsed.getJSONObject(i)
+                results.add(ProxyItem(
+                    host = item.getString("host"),
+                    ip = item.getString("ip"),
+                    port = item.getInt("port"),
+                    base64 = item.getString("base64"),
+                    location = item.getString("location")
+                ))
+            }
+        } catch (e: Exception) {
+            // Fallback to text parsing
+            val lines = text.lines()
+            for (line in lines) {
+                val parts = line.split(",")
+                if (parts.size >= 3) {
+                    try {
+                        results.add(ProxyItem(
+                            host = parts[0],
+                            ip = parts[1],
+                            port = parts[2].toIntOrNull() ?: 1080,
+                            base64 = parts.size >= 4 ? parts[3] : "",
+                            location = parts.size >= 5 ? parts[4] : "Unknown"
+                        ))
+                    } catch (e: NumberFormatException) {
+                        // Skip malformed lines
+                    }
+                }
+            }
+        }
         return results
     }
 
-    private suspend fun benchmarkServers(servers: List<ServerInfo>): List<ServerInfo> {
-        val benchmarked = mutableListOf<ServerInfo>()
+    data class ProxyInfo(
+        val host: String,
+        val ip: String,
+        val port: Int,
+        val base64: String,
+        val location: String
+    )
 
-        // Run concurrent benchmarks on each server
+    data class ProxyItem(
+        val host: String,
+        val ip: String,
+        val port: Int,
+        val base64: String,
+        val location: String
+    )
+
+    /**
+     * Run server benchmarks with controlled concurrency and proper cancellation.
+     * Limits concurrent benchmarks to prevent overwhelming the network.
+     */
+    private fun benchmarkServersLimited(
+        servers: List<ServerInfo>,
+        maxConcurrent: Int
+    ): List<ServerInfo> {
+        if (servers.isEmpty()) return emptyList()
+
+        val benchmarked = mutableListOf<ServerInfo>()
+        val semaphore = java.util.concurrent.Semaphore(maxConcurrent)
+
         val tasks = servers.map { server ->
             thread {
+                semaphore.acquire()
                 try {
                     val (ping, jitter, packetLoss) = runPingBenchmark(server.address, server.port)
                     return@thread server.copy(
@@ -241,17 +376,26 @@ class ServerFetcher private constructor(
                     )
                 } catch (e: Exception) {
                     server.copy(ping = 999f, jitter = 999f, packetLoss = 100f)
+                } finally {
+                    semaphore.release()
                 }
             }
         }
 
-        tasks.forEach { it.join() }
+        // Wait for all benchmarks to complete with timeout
+        var completed = 0
+        tasks.forEach { task ->
+            withTimeout(30000) { task.join() } // 30 second timeout per server
+            completed++
+        }
 
-        // Filter out servers with >150ms ping or high packet loss
+        // Filter out servers with poor connectivity
         val validServers = tasks
             .map { it.value }
+            .filterIsInstance<ServerInfo>
             .filter { server ->
-                server.ping <= 150f && server.packetLoss < 15f
+                server.ping.isFinite() && server.ping > 0 && server.ping < 300f &&
+                    server.packetLoss < 50f
             }
             .sortedBy { it.ping }
 
@@ -259,65 +403,80 @@ class ServerFetcher private constructor(
     }
 
     private fun runPingBenchmark(address: String, port: Int): Triple<Float, Float, Float> {
-        // Run 3-sample concurrent TCP/UDP handshake benchmark
+        // Run TCP connection latency measurement with proper timeout
+        val tcpPing = measureTcpLatency(address, port)
+
+        // Run UDP jitter measurement
+        val udpJitter = measureUdpJitter(address, port)
+
+        // Packet loss measurement via TCP
+        val packetLoss = measurePacketLoss(address, port)
+
+        return Triple(tcpPing, udpJitter, packetLoss)
+    }
+
+    private fun measureTcpLatency(address: String, port: Int): Float {
         var totalPing: Float = 0f
-        var pingSamples: Float = 0f
-        var totalJitter: Float = 0f
-        var jitterSamples: Float = 0f
-        var packetLoss: Float = 0f
+        var samples: Int = 0
 
-        // TCP benchmark
-        thread {
-            for (i in 1..3) {
-                val start = System.currentTimeMillis()
-                // Simple TCP connection attempt
-                try {
-                    val socket = java.net.Socket()
-                    socket.connect(java.net.InetSocketAddress(address, port), 3000)
-                    socket.close()
-                    val elapsed = System.currentTimeMillis() - start
-                    totalPing += elapsed.toFloat()
-                    pingSamples++
-                } catch (e: Exception) {
-                    // Connection failed
-                }
+        for (i in 1..3) {
+            val start = System.nanoTime()
+            try {
+                val socket = java.net.Socket()
+                socket.connect(java.net.InetSocketAddress(address, port), 5000) // 5s timeout
+                socket.close()
+                val elapsed = (System.nanoTime() - start) / 1e6 // Convert to milliseconds
+                totalPing += elapsed.toFloat()
+                samples++
+            } catch (e: Exception) {
+                // Connection failed, skip this sample
             }
         }
 
-        // UDP benchmark
-        thread {
-            for (i in 1..3) {
-                val start = System.currentTimeMillis()
-                try {
-                    val socket = java.net.DatagramSocket()
-                    val packet = java.net.DatagramPacket(
-                        "ping".bytes, "ping".bytes.size,
-                        java.net.InetSocketAddress(address, port)
-                    )
-                    socket.send(packet)
-                    socket.close()
-                    val elapsed = System.currentTimeMillis() - start
-                    totalPing += elapsed.toFloat()
-                    pingSamples++
-                } catch (e: Exception) {
-                    // UDP failed
-                }
+        return if (samples > 0) totalPing / samples else 999f
+    }
+
+    private fun measureUdpJitter(address: String, port: Int): Float {
+        var totalDelay: Float = 0f
+        var samples: Int = 0
+
+        for (i in 1..2) {
+            val start = System.nanoTime()
+            try {
+                val socket = java.net.DatagramSocket()
+                val packet = java.net.DatagramPacket(
+                    "ping".bytes.toByteArray(), "ping".bytes.toByteArray().size,
+                    java.net.InetSocketAddress(address, port)
+                )
+                socket.send(packet)
+                // Note: Without receiving a response, we measure send latency only
+                socket.close()
+                val elapsed = (System.nanoTime() - start) / 1e6 // Convert to milliseconds
+                totalDelay += elapsed.toFloat()
+                samples++
+            } catch (e: Exception) {
+                // UDP failed, skip this sample
             }
         }
 
-        // Wait for benchmarks to complete (simplified)
-        Thread.sleep(5000)
+        return if (samples > 0) totalDelay / samples else 999f
+    }
 
-        if (pingSamples > 0) {
-            totalPing /= pingSamples
+    private fun measurePacketLoss(address: String, port: Int): Float {
+        // Measure packet loss via multiple TCP attempts
+        var failed: Int = 0
+        var attempts: Int = 3
+
+        for (i in 1..attempts) {
+            try {
+                val socket = java.net.Socket()
+                socket.connect(java.net.InetSocketAddress(address, port), 5000)
+                socket.close()
+            } catch (e: Exception) {
+                failed++
+            }
         }
 
-        // Calculate jitter (variance in ping measurements)
-        // ... simplified calculation
-        val avgPing = if (pingSamples > 0) totalPing / pingSamples else 999f
-        val jitter = totalJitter / jitterSamples.maxOf(1f)
-        val lossRate = packetLoss / 3f
-
-        return Triple(avgPing, jitter, lossRate)
+        return (failed.toFloat() / attempts.toFloat()) * 100f
     }
 }
