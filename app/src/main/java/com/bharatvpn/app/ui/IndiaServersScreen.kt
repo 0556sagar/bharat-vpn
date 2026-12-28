@@ -69,7 +69,7 @@ fun IndiaServersScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (servers.isNotEmpty() && reachableTcpCount == 0 && udpUnverifiedCount == 0) {
+        if (servers.isNotEmpty() && reachableTcpCount == 0 && uncheckedCount == 0) {
             Text(
                 "No listed TCP server answered the live check. These relays may be offline or unreachable on this network; a directory listing alone does not mean a server is online.",
                 color = MaterialTheme.colorScheme.error,
