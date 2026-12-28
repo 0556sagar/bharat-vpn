@@ -21,7 +21,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.bharatvpn.app.data.remote.ServerFetcher
 import com.bharatvpn.app.data.vpn.ServerInfo
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+private const val SERVER_REFRESH_INTERVAL_MS = 180_000L
 
 @Composable
 fun BharatVPNApp() {
@@ -30,27 +33,46 @@ fun BharatVPNApp() {
     var selectedServer by remember { mutableStateOf<ServerInfo?>(null) }
     var isFetching by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSwitched by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     fun refreshServers() {
+        if (isFetching) return
         scope.launch {
             isFetching = true
             errorMessage = null
+            autoSwitched = false
             try {
-                servers = ServerFetcher.getInstance().fetchAllServers(context)
-                if (selectedServer != null && servers.none { it.address == selectedServer?.address }) {
-                    selectedServer = null
+                val latestServers = ServerFetcher.getInstance().fetchAllServers(context)
+                servers = latestServers
+
+                val currentAddress = selectedServer?.address
+                val currentStillListed = currentAddress != null &&
+                    latestServers.any { it.address == currentAddress }
+
+                if (!currentStillListed) {
+                    val replacement = latestServers.firstOrNull()
+                    selectedServer = replacement
+                    autoSwitched = currentAddress != null && replacement != null
+                } else {
+                    selectedServer = latestServers.firstOrNull { it.address == currentAddress }
                 }
             } catch (error: Exception) {
-                errorMessage = error.message ?: "Unable to load the free server directory."
+                errorMessage = error.message ?: "Unable to refresh the free server directory."
             } finally {
                 isFetching = false
             }
         }
     }
 
-    LaunchedEffect(Unit) { refreshServers() }
+    LaunchedEffect(Unit) {
+        refreshServers()
+        while (true) {
+            delay(SERVER_REFRESH_INTERVAL_MS)
+            refreshServers()
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("BharatVPN Gaming", style = MaterialTheme.typography.headlineSmall)
@@ -65,7 +87,8 @@ fun BharatVPNApp() {
                 onServerSelected = { selectedServer = it },
                 isFetching = isFetching,
                 errorMessage = errorMessage,
-                onRefresh = ::refreshServers
+                onRefresh = ::refreshServers,
+                autoSwitched = autoSwitched
             )
         } else {
             SettingsScreen()
