@@ -394,7 +394,18 @@ class BharatVpnService : VpnService() {
             if (error || fatal) {
                 lastEngineFailure = when (name) {
                     "CONNECTION_TIMEOUT" -> "Connection timed out while reaching the VPN server. Check whether the server is online and whether this network allows its TCP port."
-                    "AUTH_FAILED" -> "The VPN server rejected authentication."
+                    "AUTH_FAILED" -> {
+                        val detail = info.trim().take(400)
+                        if (detail.contains("cipher", ignoreCase = true) ||
+                            detail.contains("no shared", ignoreCase = true)) {
+                            "Data-channel cipher negotiation failed: " +
+                                detail.ifBlank { "the server and client have no compatible cipher." }
+                        } else if (detail.isNotBlank()) {
+                            "VPN authentication failed: $detail"
+                        } else {
+                            "The VPN server rejected authentication."
+                        }
+                    }
                     "TLS_ERROR" -> "The encrypted TLS handshake with the VPN server failed."
                     else -> info.ifBlank { "OpenVPN failed: $name" }
                 }
