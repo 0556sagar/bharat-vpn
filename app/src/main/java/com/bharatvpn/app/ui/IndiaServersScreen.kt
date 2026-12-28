@@ -1,6 +1,5 @@
 package com.bharatvpn.app.ui
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +12,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -24,6 +24,7 @@ fun IndiaServersScreen(
     servers: List<ServerInfo>,
     selectedServer: ServerInfo?,
     onServerSelected: (ServerInfo) -> Unit,
+    onConnect: (ServerInfo) -> Unit,
     isFetching: Boolean = false,
     errorMessage: String? = null,
     onRefresh: () -> Unit = {},
@@ -73,17 +74,38 @@ fun IndiaServersScreen(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(servers, key = { it.address }) { server ->
-                    Card(Modifier.fillMaxWidth().clickable { onServerSelected(server) }) {
-                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(server.serverName, style = MaterialTheme.typography.titleMedium)
-                            Text(server.city + " (" + server.countryCode + ")")
-                            Text(
-                                if (server.ping > 0f) "${server.ping.toInt()} ms directory ping • OpenVPN"
-                                else "Ping unavailable • OpenVPN",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                            if (selectedServer?.address == server.address) {
-                                Text("Selected", color = MaterialTheme.colorScheme.primary)
+                    val isSelected = selectedServer?.address == server.address
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier.fillMaxWidth().padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text(server.serverName, style = MaterialTheme.typography.titleMedium)
+                                    Text(server.city + " (" + server.countryCode + ")")
+                                    Text(
+                                        if (server.ping > 0f) "${server.ping.toInt()} ms directory ping • OpenVPN"
+                                        else "Ping unavailable • OpenVPN",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                if (isSelected) {
+                                    Text("Selected", color = MaterialTheme.colorScheme.primary)
+                                } else {
+                                    OutlinedButton(onClick = { onServerSelected(server) }) {
+                                        Text("Select")
+                                    }
+                                }
+                            }
+                            Button(
+                                onClick = { onConnect(server) },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Connect")
                             }
                         }
                     }
@@ -92,7 +114,7 @@ fun IndiaServersScreen(
         }
 
         Text(
-            "Servers are public volunteer relays; speed, privacy, and availability are not guaranteed. This list refreshes automatically. Live tunnel failure detection and reconnection require the OpenVPN engine, which is not integrated yet.",
+            "VPN Gate servers are public volunteer relays. Selecting a server does not connect the VPN. The OpenVPN tunnel engine is not integrated in this app build yet, so Connect currently reports that limitation instead of showing a false Connected status.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
