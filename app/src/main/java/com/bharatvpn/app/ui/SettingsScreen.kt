@@ -1,166 +1,58 @@
 package com.bharatvpn.app.ui
 
-import android.os.Bundle
-import androidx.activity.compose.extendedFloatingActionButton
-import androidx.activity.compose.navArgument
-import androidx.activity.compose.navigate
-import androidx.activity.compose.rememberNavController
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.bharatvpn.app.R
-import com.bharatvpn.app.data.remote.ServerFetcher
-import com.bharatvpn.app.data.vpn.ServerInfo
-import com.bharatvpn.app.overlay.OverlayPingService
 
 @Composable
-fun SettingsScreen(
-    var selectedServer: ServerInfo? = null,
-    var isFetching: Boolean = false
-) {
-    val context = LocalContext.current
-    var by by remember { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .horizontalPadding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
-    ) {
-        // VPN Preferences Card
-        Card(modifier = Modifier.fillMaxWidth(), elevation = 4.dp) {
-            Column(
-                modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.SpaceBetween,
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = "VPN Preferences",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onPrimary
-                )
-
-                // Split tunneling
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Split Tunneling",
-                        style = MaterialTheme.typography.body1,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Switch(
-                        checked = true,
-                        onCheckedChange = { }
-                    ) {
-                        Text("Enable", style = MaterialTheme.typography.body2)
-                    }
+fun SettingsScreen() {
+    var splitTunneling by remember { mutableStateOf(true) }
+    var overlayEnabled by remember { mutableStateOf(false) }
+    var dnsMenuExpanded by remember { mutableStateOf(false) }
+    var dnsServer by remember { mutableStateOf("Cloudflare (1.1.1.1)") }
+    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text("Settings", style = MaterialTheme.typography.headlineSmall)
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Split tunneling", modifier = Modifier.weight(1f))
+                    Switch(checked = splitTunneling, onCheckedChange = { splitTunneling = it })
                 }
-
-                // DNS settings
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "DNS Server",
-                        style = MaterialTheme.typography.body1,
-                        color = MaterialTheme.colorScheme.onSurface
-    )
-                    DropdownMenu<String>(
-                        onDismissRequest = {},
-                        expanded = false
-                    ) {
-                        DropdownMenuItem(value = "1.1.1.1", onClick = { }) {
-                            Text("Cloudflare DNS (1.1.1.1)")
-                        }
-                        DropdownMenuItem(value = "8.8.8.8", onClick = { }) {
-                            Text("Google DNS (8.8.8.8)")
-                        }
-                        DropdownMenuItem(value = "9.9.9.9", onClick = { }) {
-                            Text("Quad9 DNS (9.9.9.9)")
-                        }
-                    }
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text("Ping overlay", modifier = Modifier.weight(1f))
+                    Switch(checked = overlayEnabled, onCheckedChange = { overlayEnabled = it })
                 }
-
-                // Overlay settings
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Ping Overlay",
-                        style = MaterialTheme.typography.body1,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Switch(
-                        checked = true,
-                        onCheckedChange = { }
-                    ) {
-                        Text("Enable", style = MaterialTheme.typography.body2)
-                    }
-                }
-
-                // Privacy information
-                Card(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), elevation = 2.dp) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "Privacy Information",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "No VPN traffic or credentials are logged. All server lists are fetched from publicly available sources.",
-                            style = MaterialTheme.typography.body1,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                // About section
-                Card(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), elevation = 2.dp) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(
-                            text = "About BharatVPN Gaming",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                        Text(
-                            text = "Version 1.1.0",
-                            style = MaterialTheme.typography.body1,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "© 2026 BharatVPN. All rights reserved.",
-                            style = MaterialTheme.typography.caption,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                Text("DNS server", style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { dnsMenuExpanded = true }) { Text(dnsServer) }
+                DropdownMenu(expanded = dnsMenuExpanded, onDismissRequest = { dnsMenuExpanded = false }) {
+                    listOf("Cloudflare (1.1.1.1)", "Google (8.8.8.8)", "Quad9 (9.9.9.9)").forEach { option ->
+                        DropdownMenuItem(text = { Text(option) }, onClick = {
+                            dnsServer = option
+                            dnsMenuExpanded = false
+                        })
                     }
                 }
             }
         }
-
-        // Floating action button to return home
-        FloatingActionButton(
-            onClick = { /* Navigate back */ }
-        ) {
-            Icon(
-                painter = painterResource(id = R.drawable.ic_launcher_foreground),
-                contentDescription = "Home"
-            )
-        }
+        Text("These preferences are currently local UI state; VPN enforcement is not yet implemented.",
+            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
