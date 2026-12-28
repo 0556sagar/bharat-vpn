@@ -86,5 +86,5 @@ jobs:
           tag_name: v1.0.${{ github.run_number }}
           name: BharatVPN v1.0.${{ github.run_number }}
           generate_release_notes: true
-          prerelease: ${{ env.HAS_SIGNING_KEY != 'true' }}
+          prerelease: false
           files: BharatVPN-*.apk
