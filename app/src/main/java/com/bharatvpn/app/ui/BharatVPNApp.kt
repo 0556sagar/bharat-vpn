@@ -1,10 +1,13 @@
 package com.bharatvpn.app.ui
 
+import android.app.Activity
+import android.net.VpnService
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -12,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,7 +26,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.bharatvpn.app.data.remote.ServerFetcher
+import com.bharatvpn.app.data.vpn.BharatVpnService
 import com.bharatvpn.app.data.vpn.ServerInfo
+import com.bharatvpn.app.data.vpn.VpnConnectionState
+import com.bharatvpn.app.data.vpn.VpnConnectionStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -36,9 +43,39 @@ fun BharatVPNApp() {
     var isFetching by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var autoSwitched by remember { mutableStateOf(false) }
-    var connectDialogServer by remember { mutableStateOf<ServerInfo?>(null) }
+    var pendingServer by remember { mutableStateOf<ServerInfo?>(null) }
+
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val vpnState by VpnConnectionState.state.collectAsState()
+
+    val vpnPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val server = pendingServer
+        pendingServer = null
+        if (result.resultCode == Activity.RESULT_OK && server != null) {
+            BharatVpnService.connect(context, server)
+        } else if (server != null) {
+            VpnConnectionState.publish(
+                VpnConnectionStatus.DISCONNECTED,
+                server.serverName,
+                "VPN permission was not granted."
+            )
+        }
+    }
+
+    fun connectToServer(server: ServerInfo) {
+        selectedServer = server
+        pendingServer = server
+        val permissionIntent = VpnService.prepare(context)
+        if (permissionIntent == null) {
+            pendingServer = null
+            BharatVpnService.connect(context, server)
+        } else {
+            vpnPermissionLauncher.launch(permissionIntent)
+        }
+    }
 
     fun refreshServers() {
         if (isFetching) return
@@ -77,23 +114,35 @@ fun BharatVPNApp() {
         }
     }
 
-    if (connectDialogServer != null) {
-        AlertDialog(
-            onDismissRequest = { connectDialogServer = null },
-            title = { Text("VPN engine unavailable") },
-            text = {
-                Text(
-                    "You selected ${connectDialogServer?.serverName}. The server is selected, but this app build does not yet contain an OpenVPN tunnel engine. No VPN connection has been started. The engine must be integrated before this button can establish a real VPN tunnel."
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { connectDialogServer = null }) { Text("OK") }
-            }
-        )
-    }
-
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    Column(
+        Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         Text("BharatVPN Gaming", style = MaterialTheme.typography.headlineSmall)
+        if (vpnState.status != VpnConnectionStatus.DISCONNECTED) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    when (vpnState.status) {
+                        VpnConnectionStatus.CONNECTING -> "Connecting"
+                        VpnConnectionStatus.CONNECTED -> "Connected"
+                        VpnConnectionStatus.DISCONNECTING -> "Disconnecting"
+                        VpnConnectionStatus.FAILED -> "Connection failed"
+                        VpnConnectionStatus.DISCONNECTED -> "Disconnected"
+                    },
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (vpnState.status == VpnConnectionStatus.CONNECTED)
+                        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                )
+                Text(vpnState.message, style = MaterialTheme.typography.bodySmall)
+                if (vpnState.status == VpnConnectionStatus.CONNECTING ||
+                    vpnState.status == VpnConnectionStatus.CONNECTED
+                ) {
+                    TextButton(onClick = { BharatVpnService.disconnect(context) }) {
+                        Text("Disconnect")
+                    }
+                }
+            }
+        }
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { selectedTab = 0 }, text = { Text("Servers") })
             Tab(selected = selectedTab == 1, onClick = { selectedTab = 1 }, text = { Text("Settings") })
@@ -103,10 +152,7 @@ fun BharatVPNApp() {
                 servers = servers,
                 selectedServer = selectedServer,
                 onServerSelected = { selectedServer = it },
-                onConnect = { server ->
-                    selectedServer = server
-                    connectDialogServer = server
-                },
+                onConnect = ::connectToServer,
                 isFetching = isFetching,
                 errorMessage = errorMessage,
                 onRefresh = ::refreshServers,

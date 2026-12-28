@@ -114,7 +114,7 @@ fun IndiaServersScreen(
         }
 
         Text(
-            "VPN Gate servers are public volunteer relays. Selecting a server does not connect the VPN. The OpenVPN tunnel engine is not integrated in this app build yet, so Connect currently reports that limitation instead of showing a false Connected status.",
+            "VPN Gate relays are public volunteer servers. Availability and speed can change at any time. Connection status is taken from the OpenVPN engine, not from the selected-server state.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )

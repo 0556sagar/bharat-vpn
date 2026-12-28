@@ -2,7 +2,7 @@ name: Build & Release BharatVPN APK
 
 on:
   push:
-    branches: [master, main]
+    branches: [master, main, feature/openvpn3-native-engine]
   workflow_dispatch:
 
 permissions:
@@ -12,14 +12,17 @@ jobs:
   build:
     name: Build & Release APK
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 75
 
     env:
       HAS_SIGNING_KEY: ${{ secrets.SIGNING_KEY != '' && secrets.SIGNING_STORE_PASSWORD != '' && secrets.SIGNING_KEY_PASSWORD != '' && secrets.SIGNING_KEY_ALIAS != '' }}
 
     steps:
-      - name: Checkout repository
+      - name: Checkout repository and pinned engine sources
         uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          fetch-depth: 0
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -32,11 +35,41 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Install Android native toolchain
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          yes | "$SDKMANAGER" --install "platforms;android-34" "ndk;27.2.12479018" "cmake;3.22.1"
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Cache OpenVPN native dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            third_party/openvpn-engine/android/.native-deps/cache
+            third_party/openvpn-engine/android/app/src/main/cpp/deps
+          key: openvpn-native-v1-${{ runner.os }}-${{ hashFiles('third_party/openvpn-engine/android/scripts/fetch-native-deps.sh', 'third_party/openvpn-engine/android/scripts/build-native-deps.sh', 'third_party/openvpn-engine/android/third_party/openvpn3/deps/asio/patches/*') }}
+
+      - name: Build pinned OpenVPN native dependencies
+        run: |
+          cd third_party/openvpn-engine/android
+          ./scripts/build-native-deps.sh arm64-v8a x86_64
+
       - name: Build Debug APK
         run: gradle assembleDebug --stacktrace
 
-      - name: Verify Debug APK
-        run: test -f app/build/outputs/apk/debug/app-debug.apk
+      - name: Verify Debug APK and native ABIs
+        run: |
+          APK=app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          for abi in arm64-v8a x86_64; do
+            unzip -l "$APK" | grep -q "lib/$abi/libnativevpn.so"
+          done
 
       - name: Upload Debug APK artifact
         uses: actions/upload-artifact@v4
@@ -66,7 +99,6 @@ jobs:
               -PsigningKeyAlias="$KEY_ALIAS" \
               -PsigningKeyPassword="$KEY_PASSWORD"
           else
-            # Build the release variant signed with the debug key as a test install.
             gradle assembleRelease --stacktrace
           fi
           cp app/build/outputs/apk/release/app-release.apk BharatVPN-${{ github.run_number }}-release.apk
@@ -83,8 +115,8 @@ jobs:
         if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: BharatVPN v1.0.${{ github.run_number }}
+          tag_name: v1.1.${{ github.run_number }}
+          name: BharatVPN v1.1.${{ github.run_number }}
           generate_release_notes: true
           prerelease: false
           files: BharatVPN-*.apk
