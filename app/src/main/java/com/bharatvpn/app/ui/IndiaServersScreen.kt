@@ -37,11 +37,20 @@ fun IndiaServersScreen(
             Button(onClick = onRefresh, enabled = !isFetching) { Text("Refresh") }
         }
 
+        val reachableTcpCount = servers.count { it.isReachable == true }
+        val udpUnverifiedCount = servers.count { it.isReachable == null }
         Text(
-            "${servers.size} live directory listing(s) • India preferred, nearby Asia next • Auto-refresh every 3 minutes",
+            "${servers.size} VPN Gate listing(s) • ${reachableTcpCount} TCP port(s) responding • ${udpUnverifiedCount} UDP/unverified • India preferred",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (servers.isNotEmpty() && reachableTcpCount == 0 && udpUnverifiedCount == 0) {
+            Text(
+                "No listed TCP server answered the live check. These relays may be offline or unreachable on this network; a directory listing alone does not mean a server is online.",
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
 
         if (servers.isNotEmpty() && !hasIndiaServers) {
             Text(
@@ -88,9 +97,23 @@ fun IndiaServersScreen(
                                     Text(server.serverName, style = MaterialTheme.typography.titleMedium)
                                     Text(server.city + " (" + server.countryCode + ")")
                                     Text(
-                                        if (server.ping > 0f) "${server.ping.toInt()} ms directory ping • OpenVPN"
-                                        else "Ping unavailable • OpenVPN",
+                                        when (server.isReachable) {
+                                            true -> "TCP port responding • ${server.measuredLatencyMs ?: "?"} ms connect time"
+                                            false -> "TCP port not responding • may be offline"
+                                            null -> "UDP / reachability not verified"
+                                        },
+                                        color = when (server.isReachable) {
+                                            true -> MaterialTheme.colorScheme.primary
+                                            false -> MaterialTheme.colorScheme.error
+                                            null -> MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                         style = MaterialTheme.typography.bodySmall
+                                    )
+                                    Text(
+                                        if (server.ping > 0f) "${server.ping.toInt()} ms VPN Gate directory ping"
+                                        else "VPN Gate directory ping unavailable",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                                 if (isSelected) {
