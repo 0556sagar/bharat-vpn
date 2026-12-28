@@ -33,7 +33,7 @@ import com.bharatvpn.app.data.vpn.VpnConnectionStatus
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private const val SERVER_REFRESH_INTERVAL_MS = 180_000L
+private const val SERVER_REFRESH_INTERVAL_MS = 600_000L
 
 @Composable
 fun BharatVPNApp() {
