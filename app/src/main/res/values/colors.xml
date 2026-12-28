@@ -28,25 +28,4 @@
 
     <!-- Dividers -->
     <color name="divider_color">#333333</color>
-
-    <!-- Theme styles -->
-    <style name="Theme.BharatVPN.NoActionBar">
-        <item name="windowActionBar">false</item>
-        <item name="windowNoTitle">true</item>
-        <item name="android:windowBackground">@color/colorBackground</item>
-        <item name="colorPrimary">@color/colorPrimary</item>
-        <item name="colorPrimaryDark">@color/colorPrimaryVariant</item>
-        <item name="colorAccent">@color/emeraldGreen</item>
-    </style>
-
-    <!-- Compose theme -->
-    <style name="composable">
-        <item name="android:windowIsFloating">true</item>
-        <item name="android:windowIsTranslucent">false</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:windowContentOverlay">@null</item>
-        <item name="android:backgroundDimEnabled">false</item>
-        <item name="android:exitTransition">@null</item>
-        <item name="android:returnTransition">@null</item>
-    </style>
 </resources>
