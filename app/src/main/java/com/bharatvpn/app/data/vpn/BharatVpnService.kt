@@ -391,13 +391,15 @@ class BharatVpnService : VpnService() {
     }
 
     private inner class EngineCallbacks : NativeCallbacks {
-        override fun onEngineEvent(name: String, info: String, error: Boolean, fatal: Boolean) {
-            VpnConnectionState.addLog("ENGINE EVENT $name error=$error fatal=$fatal ${info.take(900)}")
+        override fun onEngineEvent(name: ByteArray, info: ByteArray, error: Boolean, fatal: Boolean) {
+            val eventName = String(name, Charsets.UTF_8)
+            val eventInfo = String(info, Charsets.UTF_8)
+            VpnConnectionState.addLog("ENGINE EVENT $eventName error=$error fatal=$fatal ${eventInfo.take(900)}")
             if (error || fatal) {
-                lastEngineFailure = when (name) {
+                lastEngineFailure = when (eventName) {
                     "CONNECTION_TIMEOUT" -> "Connection timed out while reaching the VPN server. Check whether the server is online and whether this network allows its TCP port."
                     "AUTH_FAILED" -> {
-                        val detail = info.trim().take(400)
+                        val detail = eventInfo.trim().take(400)
                         if (detail.contains("cipher", ignoreCase = true) ||
                             detail.contains("no shared", ignoreCase = true)) {
                             "Data-channel cipher negotiation failed: " +
@@ -409,11 +411,11 @@ class BharatVpnService : VpnService() {
                         }
                     }
                     "TLS_ERROR" -> "The encrypted TLS handshake with the VPN server failed."
-                    else -> info.ifBlank { "OpenVPN failed: $name" }
+                    else -> eventInfo.ifBlank { "OpenVPN failed: $eventName" }
                 }
                 VpnConnectionState.addLog("FATAL REASON: $lastEngineFailure")
             }
-            when (name) {
+            when (eventName) {
                 "CONNECTED" -> {
                     VpnConnectionState.publish(
                         VpnConnectionStatus.CONNECTED,
@@ -427,30 +429,31 @@ class BharatVpnService : VpnService() {
                     val failed = error || fatal || failure != null
                     finishAfterEngineEvent(
                         failed,
-                        failure ?: info.ifBlank { "The OpenVPN session ended unexpectedly." }
+                        failure ?: eventInfo.ifBlank { "The OpenVPN session ended unexpectedly." }
                     )
                 }
                 "CONNECTING", "WAIT", "AUTH", "GET_CONFIG", "ASSIGN_IP", "RECONNECTING" -> {
                     VpnConnectionState.publish(
                         VpnConnectionStatus.CONNECTING,
                         activeServerName,
-                        info.ifBlank { "Negotiating the encrypted tunnel…" }
+                        eventInfo.ifBlank { "Negotiating the encrypted tunnel…" }
                     )
                     mainHandler.post { updateNotification("Connecting to $activeServerName…") }
                 }
             }
         }
 
-        override fun onEngineLog(line: String) {
+        override fun onEngineLog(line: ByteArray) {
+            val logLine = String(line, Charsets.UTF_8)
             // Native bridge sanitizes secrets; apply a second redaction layer before UI storage.
-            VpnConnectionState.addLog(line)
-            android.util.Log.i("BharatVPN-OpenVPN", line.take(1000))
+            VpnConnectionState.addLog(logLine)
+            android.util.Log.i("BharatVPN-OpenVPN", logLine.take(1000))
 
             // OpenVPN 3 may report CONNECTED and then immediately invalidate the
             // data-channel session. Its internal reconnect loop can repeatedly
             // hit the same broken relay and eventually mask the original error
             // with AUTH_FAILED. Stop that loop and preserve the first failure.
-            if (line.contains("Session invalidated: DECRYPT_ERROR", ignoreCase = true) &&
+            if (logLine.contains("Session invalidated: DECRYPT_ERROR", ignoreCase = true) &&
                 decryptFailureHandled.compareAndSet(false, true)
             ) {
                 val failure = "The server completed TLS and assigned a tunnel IP, but OpenVPN data-channel decryption failed (DECRYPT_ERROR). This relay cannot carry traffic; choose another server."
@@ -468,7 +471,7 @@ class BharatVpnService : VpnService() {
             }
         }
 
-        override fun onTunEstablish(configJson: String): Int = establishTun(configJson)
+        override fun onTunEstablish(configJson: ByteArray): Int = establishTun(String(configJson, Charsets.UTF_8))
 
         override fun onProtectSocket(fd: Int): Boolean {
             val result = runCatching { protect(fd) }.getOrElse {
@@ -480,10 +483,10 @@ class BharatVpnService : VpnService() {
         }
 
         override fun onChallenge(
-            challenge: String,
+            challenge: ByteArray,
             echo: Boolean,
             responseRequired: Boolean,
-            stateId: String
+            stateId: ByteArray
         ) {
             VpnConnectionState.addLog("Authentication challenge requested by server; interactive challenge is not supported.")
             failAndStop("This VPN Gate server requires an additional login challenge.")
