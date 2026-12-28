@@ -34,5 +34,5 @@
     <string name="permission_system_alert">System Alert Window Permission</string>
     <string name="guide_system_alert">Grant permission to show overlay</string>
     <string name="toggle_games_only">Games Only</string>
-    <string name="toggle_all_apps">All Apps</toggle>
+    <string name="toggle_all_apps">All Apps</string>
 </resources>
