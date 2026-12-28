@@ -27,9 +27,9 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_bharatvpn"
         android:label="BharatVPN Gaming"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@drawable/ic_bharatvpn"
         android:supportsRtl="true"
         android:theme="@style/Theme.BharatVPN.NoActionBar">
 
@@ -58,7 +58,6 @@
         <service
             android:name=".overlay.OverlayPingService"
             android:exported="false"
-            android:foregroundServiceType="dataTransfer"
             android:directBootAware="true">
             <intent-filter>
                 <action android:name="com.bharatvpn.app.OVERLAY_PING_SERVICE" />
