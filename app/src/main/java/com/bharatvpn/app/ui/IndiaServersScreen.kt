@@ -29,21 +29,30 @@ fun IndiaServersScreen(
     onRefresh: () -> Unit = {},
     autoSwitched: Boolean = false
 ) {
+    val hasIndiaServers = servers.any { it.countryCode.equals("IN", ignoreCase = true) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Free India servers", style = MaterialTheme.typography.titleLarge)
+            Text("Free servers", style = MaterialTheme.typography.titleLarge)
             Button(onClick = onRefresh, enabled = !isFetching) { Text("Refresh") }
         }
 
         Text(
-            "${servers.size} directory listing(s) • Auto-refresh every 3 minutes",
+            "${servers.size} live directory listing(s) • India preferred, nearby Asia next • Auto-refresh every 3 minutes",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
+        if (servers.isNotEmpty() && !hasIndiaServers) {
+            Text(
+                "No India relay is listed right now. Showing available nearby Asian countries first.",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
         if (autoSwitched) {
             Text(
-                "Previous server disappeared from the directory. Switched to the next available server automatically.",
+                "The previously selected server disappeared from the directory. Selection moved to the next available server.",
                 color = MaterialTheme.colorScheme.primary,
                 style = MaterialTheme.typography.bodyMedium
             )
@@ -57,7 +66,7 @@ fun IndiaServersScreen(
             Text("Check your internet connection and tap Refresh.")
         } else if (servers.isEmpty()) {
             Text(
-                "No free India server is currently listed by VPN Gate. Try Refresh later; volunteer servers can appear or disappear at any time.",
+                "VPN Gate did not return any usable OpenVPN servers. Try Refresh later; volunteer servers can appear or disappear at any time.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -67,7 +76,7 @@ fun IndiaServersScreen(
                     Card(Modifier.fillMaxWidth().clickable { onServerSelected(server) }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(server.serverName, style = MaterialTheme.typography.titleMedium)
-                            Text("${server.city}, India")
+                            Text(server.city + " (" + server.countryCode + ")")
                             Text(
                                 if (server.ping > 0f) "${server.ping.toInt()} ms directory ping • OpenVPN"
                                 else "Ping unavailable • OpenVPN",
@@ -83,7 +92,7 @@ fun IndiaServersScreen(
         }
 
         Text(
-            "Note: This automatically replaces a server when it disappears from VPN Gate. Live tunnel failure detection and automatic reconnection will work only after the OpenVPN connection engine is integrated.",
+            "Servers are public volunteer relays; speed, privacy, and availability are not guaranteed. This list refreshes automatically. Live tunnel failure detection and reconnection require the OpenVPN engine, which is not integrated yet.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
