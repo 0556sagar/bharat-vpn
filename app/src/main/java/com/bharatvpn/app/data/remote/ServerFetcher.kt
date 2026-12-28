@@ -8,12 +8,16 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Loads VPN Gate's official CSV directory and selects India OpenVPN relays.
- * VPN Gate servers are volunteer-operated and may disappear at any time.
+ * Loads VPN Gate's public OpenVPN directory.
+ * India is preferred; when it has no listed relays, nearby Asian countries are shown first.
+ * VPN Gate relays are volunteer-operated and availability is not guaranteed.
  */
 class ServerFetcher private constructor() {
     companion object {
         private const val DIRECTORY_URL = "https://www.vpngate.net/api/iphone/"
+        private val COUNTRY_PRIORITY = listOf(
+            "IN", "SG", "BD", "NP", "TH", "MY", "ID", "LK", "KH", "VN", "PH", "JP", "KR", "TW", "HK"
+        ).withIndex().associate { it.value to it.index }
 
         @Volatile private var instance: ServerFetcher? = null
 
@@ -41,13 +45,13 @@ class ServerFetcher private constructor() {
             }
 
             val csv = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
-            parseIndiaServers(csv)
+            parseServers(csv)
         } finally {
             connection.disconnect()
         }
     }
 
-    internal fun parseIndiaServers(csv: String): List<ServerInfo> {
+    internal fun parseServers(csv: String): List<ServerInfo> {
         val lines = csv.lineSequence()
             .map { it.trim().removeSuffix("\r") }
             .filter { it.isNotBlank() && !it.startsWith("*") }
@@ -84,29 +88,30 @@ class ServerFetcher private constructor() {
 
                 val countryName = fields[countryIndex].trim()
                 val countryCode = fields[countryCodeIndex].trim().uppercase()
-                if (countryCode != "IN" && !countryName.equals("India", ignoreCase = true)) {
-                    return@mapNotNull null
-                }
-
                 val host = fields[hostIndex].trim()
                 val ip = fields[ipIndex].trim()
                 val config = fields[configIndex].trim()
-                if (host.isBlank() || ip.isBlank() || config.isBlank()) return@mapNotNull null
+                if (countryName.isBlank() || countryCode.isBlank() ||
+                    host.isBlank() || ip.isBlank() || config.isBlank()
+                ) return@mapNotNull null
 
                 ServerInfo(
                     address = ip,
                     port = 0,
                     configBase64 = config,
                     serverName = host,
-                    city = "India",
-                    countryCode = "IN",
+                    city = countryName,
+                    countryCode = countryCode,
                     protocol = "OpenVPN",
                     ping = pingIndex.takeIf { it >= 0 }
                         ?.let { fields.getOrNull(it)?.trim()?.toFloatOrNull() } ?: 0f
                 )
             }
             .distinctBy { it.address }
-            .sortedBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }
+            .sortedWith(
+                compareBy<ServerInfo> { COUNTRY_PRIORITY[it.countryCode] ?: Int.MAX_VALUE }
+                    .thenBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }
+            )
             .toList()
     }
 
