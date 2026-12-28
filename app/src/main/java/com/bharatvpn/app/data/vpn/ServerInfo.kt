@@ -12,7 +12,11 @@ data class ServerInfo(
     val jitter: Float = 0f,
     val packetLoss: Float = 0f,
     val isWhitelistMode: Boolean = true,
-    val isSelected: Boolean = false
+    val isSelected: Boolean = false,
+    /** null means the transport cannot be safely probed (for example UDP). */
+    val isReachable: Boolean? = null,
+    /** Measured TCP connect time, not the directory's reported ping. */
+    val measuredLatencyMs: Long? = null
 ) {
     val pingColor: Int
         get() = when {
