@@ -11,20 +11,18 @@ data class ServerInfo(
     val ping: Float = 0f,
     val jitter: Float = 0f,
     val packetLoss: Float = 0f,
-    val isWhitelistMode: Boolean = true, // true = games only, false = all apps
+    val isWhitelistMode: Boolean = true,
     val isSelected: Boolean = false
 ) {
-    // Color code based on ping quality
     val pingColor: Int
-        get = when {
-            ping < 60f -> 0xFF00C951 // Emerald Green
-            ping < 110f -> 0xFFED9D00 // Amber/Yellow
-            else -> 0xFFFF4444 // Red
+        get() = when {
+            ping < 60f -> 0xFF00C951.toInt()
+            ping < 110f -> 0xFFED9D00.toInt()
+            else -> 0xFFFF4444.toInt()
         }
 
-    // Status text for ping
     val pingStatus: String
-        get = when {
+        get() = when {
             ping < 60f -> "Excellent"
             ping < 110f -> "Good"
             ping < 150f -> "Fair"
