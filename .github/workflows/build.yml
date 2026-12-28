@@ -60,10 +60,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
           if [ "$HAS_SIGNING_KEY" = "true" ]; then
-            gradle assembleRelease --stacktrace \\
-              -PsigningStoreFile="$GITHUB_WORKSPACE/signing.jks" \\
-              -PsigningStorePassword="$STORE_PASSWORD" \\
-              -PsigningKeyAlias="$KEY_ALIAS" \\
+            gradle assembleRelease --stacktrace \
+              -PsigningStoreFile="$GITHUB_WORKSPACE/signing.jks" \
+              -PsigningStorePassword="$STORE_PASSWORD" \
+              -PsigningKeyAlias="$KEY_ALIAS" \
               -PsigningKeyPassword="$KEY_PASSWORD"
           else
             # Build the release variant signed with the debug key as a test install.
