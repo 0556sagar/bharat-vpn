@@ -4,10 +4,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,6 +36,7 @@ fun BharatVPNApp() {
     var isFetching by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var autoSwitched by remember { mutableStateOf(false) }
+    var connectDialogServer by remember { mutableStateOf<ServerInfo?>(null) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -74,6 +77,21 @@ fun BharatVPNApp() {
         }
     }
 
+    if (connectDialogServer != null) {
+        AlertDialog(
+            onDismissRequest = { connectDialogServer = null },
+            title = { Text("VPN engine unavailable") },
+            text = {
+                Text(
+                    "You selected ${connectDialogServer?.serverName}. The server is selected, but this app build does not yet contain an OpenVPN tunnel engine. No VPN connection has been started. The engine must be integrated before this button can establish a real VPN tunnel."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { connectDialogServer = null }) { Text("OK") }
+            }
+        )
+    }
+
     Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text("BharatVPN Gaming", style = MaterialTheme.typography.headlineSmall)
         TabRow(selectedTabIndex = selectedTab) {
@@ -85,6 +103,10 @@ fun BharatVPNApp() {
                 servers = servers,
                 selectedServer = selectedServer,
                 onServerSelected = { selectedServer = it },
+                onConnect = { server ->
+                    selectedServer = server
+                    connectDialogServer = server
+                },
                 isFetching = isFetching,
                 errorMessage = errorMessage,
                 onRefresh = ::refreshServers,
