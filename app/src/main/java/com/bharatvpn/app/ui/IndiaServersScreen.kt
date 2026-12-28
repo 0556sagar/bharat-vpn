@@ -37,16 +37,19 @@ fun IndiaServersScreen(
 ) {
     var searchQuery by remember { mutableStateOf("") }
     val normalizedQuery = searchQuery.trim()
-    val visibleServers = remember(servers, normalizedQuery) {
-        if (normalizedQuery.isBlank()) servers
-        else servers.filter { server ->
+    // Show only endpoints that answered the latest active TCP socket check.
+    // This does not prove OpenVPN authentication or a stable data tunnel.
+    val responsiveServers = remember(servers) { servers.filter { it.isReachable == true } }
+    val visibleServers = remember(responsiveServers, normalizedQuery) {
+        if (normalizedQuery.isBlank()) responsiveServers
+        else responsiveServers.filter { server ->
             server.serverName.contains(normalizedQuery, ignoreCase = true) ||
                 server.city.contains(normalizedQuery, ignoreCase = true) ||
                 server.countryCode.contains(normalizedQuery, ignoreCase = true) ||
                 server.address.contains(normalizedQuery, ignoreCase = true)
         }
     }
-    val hasIndiaServers = servers.any { it.countryCode.equals("IN", ignoreCase = true) }
+    val hasIndiaServers = responsiveServers.any { it.countryCode.equals("IN", ignoreCase = true) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Free servers", style = MaterialTheme.typography.titleLarge)
@@ -62,18 +65,24 @@ fun IndiaServersScreen(
             placeholder = { Text("Country, country code, server name or IP") }
         )
 
-        val reachableTcpCount = servers.count { it.isReachable == true }
-        val uncheckedCount = servers.count { it.isReachable == null }
+        val reachableTcpCount = responsiveServers.size
         Text(
-            "${servers.size} VPN Gate listing(s) • ${reachableTcpCount} TCP port(s) responding • ${uncheckedCount} not checked • all countries",
+            "${reachableTcpCount} server(s) passed the latest TCP reachability check • all countries",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        if (servers.isNotEmpty() && reachableTcpCount == 0 && uncheckedCount == 0) {
+        if (servers.isNotEmpty() && reachableTcpCount == 0) {
             Text(
-                "No listed TCP server answered the live check. These relays may be offline or unreachable on this network; a directory listing alone does not mean a server is online.",
+                "No server passed the latest TCP reachability check. Offline/unreachable listings are hidden. Tap Refresh to check again.",
                 color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodyMedium
+            )
+        }
+        if (reachableTcpCount > 0) {
+            Text(
+                "Only TCP-responsive servers are shown. This check does not guarantee OpenVPN login, a stable tunnel, or working internet; the app verifies those only after you connect.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
 
@@ -105,10 +114,16 @@ fun IndiaServersScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        } else if (responsiveServers.isEmpty()) {
+            Text(
+                "No TCP-responsive servers are available in the current check. The full directory is intentionally hidden so offline listings are not presented as available.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         } else {
             if (visibleServers.isEmpty()) {
                 Text(
-                    "No servers match \"$normalizedQuery\". Try a country name (Japan), country code (JP), server name or IP.",
+                    "No responsive servers match \"$normalizedQuery\". Try a country name (Japan), country code (JP), server name or IP.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyMedium
                 )
@@ -135,7 +150,7 @@ fun IndiaServersScreen(
                                     Text(server.city + " (" + server.countryCode + ")")
                                     Text(
                                         when (server.isReachable) {
-                                            true -> "TCP port responding • ${server.measuredLatencyMs ?: "?"} ms connect time"
+                                            true -> "TCP responding • ${server.measuredLatencyMs ?: "?"} ms • VPN not yet verified"
                                             false -> "TCP port not responding • may be offline"
                                             null -> "Reachability not checked"
                                         },
