@@ -26,7 +26,8 @@ fun IndiaServersScreen(
     onServerSelected: (ServerInfo) -> Unit,
     isFetching: Boolean = false,
     errorMessage: String? = null,
-    onRefresh: () -> Unit = {}
+    onRefresh: () -> Unit = {},
+    autoSwitched: Boolean = false
 ) {
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -35,10 +36,18 @@ fun IndiaServersScreen(
         }
 
         Text(
-            "${servers.size} online listing(s) • Free community relays",
+            "${servers.size} directory listing(s) • Auto-refresh every 3 minutes",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+
+        if (autoSwitched) {
+            Text(
+                "Previous server disappeared from the directory. Switched to the next available server automatically.",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
 
         if (isFetching) {
             CircularProgressIndicator()
@@ -55,14 +64,12 @@ fun IndiaServersScreen(
         } else {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(servers, key = { it.address }) { server ->
-                    Card(
-                        Modifier.fillMaxWidth().clickable { onServerSelected(server) }
-                    ) {
+                    Card(Modifier.fillMaxWidth().clickable { onServerSelected(server) }) {
                         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(server.serverName, style = MaterialTheme.typography.titleMedium)
                             Text("${server.city}, India")
                             Text(
-                                if (server.ping > 0f) "${server.ping.toInt()} ms ping • OpenVPN"
+                                if (server.ping > 0f) "${server.ping.toInt()} ms directory ping • OpenVPN"
                                 else "Ping unavailable • OpenVPN",
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -76,7 +83,7 @@ fun IndiaServersScreen(
         }
 
         Text(
-            "Source: VPN Gate volunteer directory. Listing a server does not mean BharatVPN can connect to it yet; the OpenVPN tunnel integration is still required.",
+            "Note: This automatically replaces a server when it disappears from VPN Gate. Live tunnel failure detection and automatic reconnection will work only after the OpenVPN connection engine is integrated.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
