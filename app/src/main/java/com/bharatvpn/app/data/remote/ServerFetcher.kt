@@ -72,8 +72,8 @@ class ServerFetcher private constructor() {
                 }
             }.awaitAll()
         }
-        val checkedByAddress = checked.associateBy { it.address }
-        val merged = allServers.map { server -> checkedByAddress[server.address] ?: server }
+        val checkedByProfile = checked.associateBy { it.configBase64 }
+        val merged = allServers.map { server -> checkedByProfile[server.configBase64] ?: server }
 
         // Responsive TCP relays sort first; untested entries remain visible and searchable.
         merged.sortedWith(
