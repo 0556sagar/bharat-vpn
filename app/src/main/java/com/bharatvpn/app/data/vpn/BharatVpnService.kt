@@ -66,13 +66,18 @@ abstract class BharatVpnService : VpnService() {
         }
     }
 
-    // Disconnect the VPN
-    fun disconnect() {
-        if (isConnected) {
-            disconnect()
-            currentState = VpnState.STATE_DISCONNECTED
-            onStateChanged(VpnState.STATE_DISCONNECTED)
-            selectedServer = null
+    // Disconnect the VPN tunnel
+    fun disconnectVpn() {
+        currentState = VpnState.STATE_DISCONNECTED
+        onStateChanged(VpnState.STATE_DISCONNECTED)
+        selectedServer = null
+        // Android VpnService built-in disconnect
+        // This will be called from the callback after disconnect()
+        try {
+            java.lang.reflect.Method(VpnService::class.java, "disconnect").invoke(this)
+        } catch (e: Exception) {
+            // Fallback: stop the service
+            stopSelf()
         }
     }
 
