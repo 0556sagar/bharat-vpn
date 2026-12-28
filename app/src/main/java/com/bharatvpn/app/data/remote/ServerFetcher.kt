@@ -8,8 +8,8 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Reads the official VPN Gate public relay CSV and returns only currently
- * advertised India (IN) OpenVPN relays. These are volunteer-operated servers.
+ * Loads VPN Gate's official CSV directory and selects India OpenVPN relays.
+ * VPN Gate servers are volunteer-operated and may disappear at any time.
  */
 class ServerFetcher private constructor() {
     companion object {
@@ -26,15 +26,18 @@ class ServerFetcher private constructor() {
     suspend fun fetchAllServers(context: Context): List<ServerInfo> = withContext(Dispatchers.IO) {
         val connection = (URL(DIRECTORY_URL).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 15_000
-            readTimeout = 20_000
-            setRequestProperty("User-Agent", "BharatVPN-Gaming/1.0")
-            setRequestProperty("Accept", "text/plain")
+            connectTimeout = 20_000
+            readTimeout = 30_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "BharatVPN-Gaming/1.0 (Android)")
+            setRequestProperty("Accept", "text/csv,text/plain,*/*")
+            setRequestProperty("Cache-Control", "no-cache")
         }
 
         try {
-            if (connection.responseCode !in 200..299) {
-                throw IllegalStateException("VPN Gate directory returned HTTP ${connection.responseCode}")
+            val responseCode = connection.responseCode
+            if (responseCode !in 200..299) {
+                throw IllegalStateException("VPN Gate directory returned HTTP $responseCode")
             }
 
             val csv = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
@@ -44,48 +47,70 @@ class ServerFetcher private constructor() {
         }
     }
 
-    private fun parseIndiaServers(csv: String): List<ServerInfo> {
-        val result = mutableListOf<ServerInfo>()
-        var headerFound = false
+    internal fun parseIndiaServers(csv: String): List<ServerInfo> {
+        val lines = csv.lineSequence()
+            .map { it.trim().removeSuffix("\r") }
+            .filter { it.isNotBlank() && !it.startsWith("*") }
+            .toList()
 
-        csv.lineSequence().forEach { rawLine ->
-            val line = rawLine.trim()
-            if (line.isEmpty() || line.startsWith("*")) return@forEach
+        val headerLine = lines.firstOrNull { it.startsWith("#HostName") }
+            ?: throw IllegalStateException("VPN Gate returned an unexpected CSV format.")
 
-            if (!headerFound) {
-                if (line.startsWith("#HostName")) headerFound = true
-                return@forEach
-            }
+        val headers = parseCsvLine(headerLine).mapIndexed { index, name ->
+            name.trim().removePrefix("#").lowercase() to index
+        }.toMap()
 
-            val fields = parseCsvLine(line)
-            if (fields.size < 15) return@forEach
+        fun column(name: String): Int = headers[name.lowercase()] ?: -1
 
-            val countryCode = fields[6].trim().uppercase()
-            val countryName = fields[5].trim()
-            if (countryCode != "IN" && !countryName.equals("India", ignoreCase = true)) {
-                return@forEach
-            }
+        val hostIndex = column("HostName")
+        val ipIndex = column("IP")
+        val pingIndex = column("Ping")
+        val countryIndex = column("CountryLong")
+        val countryCodeIndex = column("CountryShort")
+        val configIndex = column("OpenVPN_ConfigData_Base64")
 
-            val ip = fields[1].trim()
-            val config = fields[14].trim()
-            if (ip.isBlank() || config.isBlank()) return@forEach
-
-            result += ServerInfo(
-                address = ip,
-                port = 0,
-                configBase64 = config,
-                serverName = fields[0].trim().ifBlank { "India VPN server" },
-                city = countryName.ifBlank { "India" },
-                countryCode = "IN",
-                protocol = "OpenVPN",
-                ping = fields[3].toFloatOrNull() ?: 0f
-            )
+        if (hostIndex < 0 || ipIndex < 0 || countryIndex < 0 ||
+            countryCodeIndex < 0 || configIndex < 0
+        ) {
+            throw IllegalStateException("VPN Gate CSV is missing required server columns.")
         }
 
-        return result.distinctBy { it.address }.sortedBy { it.ping }
+        return lines.asSequence()
+            .filterNot { it == headerLine }
+            .mapNotNull { line ->
+                val fields = parseCsvLine(line)
+                val maxIndex = maxOf(hostIndex, ipIndex, countryIndex, countryCodeIndex, configIndex)
+                if (fields.size <= maxIndex) return@mapNotNull null
+
+                val countryName = fields[countryIndex].trim()
+                val countryCode = fields[countryCodeIndex].trim().uppercase()
+                if (countryCode != "IN" && !countryName.equals("India", ignoreCase = true)) {
+                    return@mapNotNull null
+                }
+
+                val host = fields[hostIndex].trim()
+                val ip = fields[ipIndex].trim()
+                val config = fields[configIndex].trim()
+                if (host.isBlank() || ip.isBlank() || config.isBlank()) return@mapNotNull null
+
+                ServerInfo(
+                    address = ip,
+                    port = 0,
+                    configBase64 = config,
+                    serverName = host,
+                    city = "India",
+                    countryCode = "IN",
+                    protocol = "OpenVPN",
+                    ping = pingIndex.takeIf { it >= 0 }
+                        ?.let { fields.getOrNull(it)?.trim()?.toFloatOrNull() } ?: 0f
+                )
+            }
+            .distinctBy { it.address }
+            .sortedBy { if (it.ping > 0f) it.ping else Float.MAX_VALUE }
+            .toList()
     }
 
-    /** Small RFC-4180-compatible CSV row parser (including quoted commas). */
+    /** CSV parser supporting quoted fields and escaped quote characters. */
     private fun parseCsvLine(line: String): List<String> {
         val values = mutableListOf<String>()
         val cell = StringBuilder()
