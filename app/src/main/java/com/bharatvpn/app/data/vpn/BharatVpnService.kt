@@ -64,6 +64,7 @@ class BharatVpnService : VpnService() {
 
     @Volatile private var nativeSession: NativeSession? = null
     @Volatile private var activeServerName: String = "VPN Gate"
+    @Volatile private var lastEngineFailure: String? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -83,6 +84,7 @@ class BharatVpnService : VpnService() {
 
                 activeServerName = server
                 cleanupStarted.set(false)
+                lastEngineFailure = null
                 VpnConnectionState.clearLogs()
                 VpnConnectionState.addLog("Starting connection to $server")
                 VpnConnectionState.publish(
@@ -389,6 +391,15 @@ class BharatVpnService : VpnService() {
     private inner class EngineCallbacks : NativeCallbacks {
         override fun onEngineEvent(name: String, info: String, error: Boolean, fatal: Boolean) {
             VpnConnectionState.addLog("ENGINE EVENT $name error=$error fatal=$fatal ${info.take(900)}")
+            if (error || fatal) {
+                lastEngineFailure = when (name) {
+                    "CONNECTION_TIMEOUT" -> "Connection timed out while reaching the VPN server. Check whether the server is online and whether this network allows its TCP port."
+                    "AUTH_FAILED" -> "The VPN server rejected authentication."
+                    "TLS_ERROR" -> "The encrypted TLS handshake with the VPN server failed."
+                    else -> info.ifBlank { "OpenVPN failed: $name" }
+                }
+                VpnConnectionState.addLog("FATAL REASON: $lastEngineFailure")
+            }
             when (name) {
                 "CONNECTED" -> {
                     VpnConnectionState.publish(
@@ -399,8 +410,12 @@ class BharatVpnService : VpnService() {
                     mainHandler.post { updateNotification("Connected to $activeServerName") }
                 }
                 "SESSION_FINISHED" -> {
-                    val failed = error || fatal
-                    finishAfterEngineEvent(failed, info)
+                    val failure = lastEngineFailure
+                    val failed = error || fatal || failure != null
+                    finishAfterEngineEvent(
+                        failed,
+                        failure ?: info.ifBlank { "The OpenVPN session ended unexpectedly." }
+                    )
                 }
                 "CONNECTING", "WAIT", "AUTH", "GET_CONFIG", "ASSIGN_IP", "RECONNECTING" -> {
                     VpnConnectionState.publish(
