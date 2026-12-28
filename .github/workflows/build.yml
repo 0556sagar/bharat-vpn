@@ -60,17 +60,17 @@ jobs:
           KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
         run: |
           if [ "$HAS_SIGNING_KEY" = "true" ]; then
-            gradle assembleRelease --stacktrace \
-              -PsigningStoreFile="$GITHUB_WORKSPACE/signing.jks" \
-              -PsigningStorePassword="$STORE_PASSWORD" \
-              -PsigningKeyAlias="$KEY_ALIAS" \
+            gradle assembleRelease --stacktrace \\
+              -PsigningStoreFile="$GITHUB_WORKSPACE/signing.jks" \\
+              -PsigningStorePassword="$STORE_PASSWORD" \\
+              -PsigningKeyAlias="$KEY_ALIAS" \\
               -PsigningKeyPassword="$KEY_PASSWORD"
-            cp app/build/outputs/apk/release/app-release.apk BharatVPN-${{ github.run_number }}.apk
           else
-            # The debug variant is already signed with the Android debug key and is installable.
-            cp app/build/outputs/apk/debug/app-debug.apk BharatVPN-${{ github.run_number }}-debug.apk
+            # Build the release variant signed with the debug key as a test install.
+            gradle assembleRelease --stacktrace
           fi
-          test -s BharatVPN-*.apk
+          cp app/build/outputs/apk/release/app-release.apk BharatVPN-${{ github.run_number }}-release.apk
+          test -s BharatVPN-${{ github.run_number }}-release.apk
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4
