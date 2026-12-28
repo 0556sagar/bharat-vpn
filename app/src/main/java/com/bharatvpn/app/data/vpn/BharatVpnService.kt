@@ -61,6 +61,7 @@ class BharatVpnService : VpnService() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val cleanupStarted = AtomicBoolean(false)
+    private val decryptFailureHandled = AtomicBoolean(false)
 
     @Volatile private var nativeSession: NativeSession? = null
     @Volatile private var activeServerName: String = "VPN Gate"
@@ -84,6 +85,7 @@ class BharatVpnService : VpnService() {
 
                 activeServerName = server
                 cleanupStarted.set(false)
+                decryptFailureHandled.set(false)
                 lastEngineFailure = null
                 VpnConnectionState.clearLogs()
                 VpnConnectionState.addLog("Starting connection to $server")
@@ -443,6 +445,27 @@ class BharatVpnService : VpnService() {
             // Native bridge sanitizes secrets; apply a second redaction layer before UI storage.
             VpnConnectionState.addLog(line)
             android.util.Log.i("BharatVPN-OpenVPN", line.take(1000))
+
+            // OpenVPN 3 may report CONNECTED and then immediately invalidate the
+            // data-channel session. Its internal reconnect loop can repeatedly
+            // hit the same broken relay and eventually mask the original error
+            // with AUTH_FAILED. Stop that loop and preserve the first failure.
+            if (line.contains("Session invalidated: DECRYPT_ERROR", ignoreCase = true) &&
+                decryptFailureHandled.compareAndSet(false, true)
+            ) {
+                val failure = "The server completed TLS and assigned a tunnel IP, but OpenVPN data-channel decryption failed (DECRYPT_ERROR). This relay cannot carry traffic; choose another server."
+                lastEngineFailure = failure
+                VpnConnectionState.addLog("FATAL REASON: $failure")
+                VpnConnectionState.publish(
+                    VpnConnectionStatus.CONNECTING,
+                    activeServerName,
+                    "VPN data-channel error detected; stopping automatic retries…"
+                )
+                val session = nativeSession
+                serviceScope.launch {
+                    runCatching { session?.disconnect() }
+                }
+            }
         }
 
         override fun onTunEstablish(configJson: String): Int = establishTun(configJson)
