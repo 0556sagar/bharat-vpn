@@ -13,8 +13,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.bharatvpn.app.data.vpn.ServerInfo
@@ -30,6 +35,17 @@ fun IndiaServersScreen(
     onRefresh: () -> Unit = {},
     autoSwitched: Boolean = false
 ) {
+    var searchQuery by remember { mutableStateOf("") }
+    val normalizedQuery = searchQuery.trim()
+    val visibleServers = remember(servers, normalizedQuery) {
+        if (normalizedQuery.isBlank()) servers
+        else servers.filter { server ->
+            server.serverName.contains(normalizedQuery, ignoreCase = true) ||
+                server.city.contains(normalizedQuery, ignoreCase = true) ||
+                server.countryCode.contains(normalizedQuery, ignoreCase = true) ||
+                server.address.contains(normalizedQuery, ignoreCase = true)
+        }
+    }
     val hasIndiaServers = servers.any { it.countryCode.equals("IN", ignoreCase = true) }
     Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -37,10 +53,19 @@ fun IndiaServersScreen(
             Button(onClick = onRefresh, enabled = !isFetching) { Text("Refresh") }
         }
 
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = { searchQuery = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text("Search servers") },
+            placeholder = { Text("Country, country code, server name or IP") }
+        )
+
         val reachableTcpCount = servers.count { it.isReachable == true }
-        val udpUnverifiedCount = servers.count { it.isReachable == null }
+        val uncheckedCount = servers.count { it.isReachable == null }
         Text(
-            "${servers.size} VPN Gate listing(s) • ${reachableTcpCount} TCP port(s) responding • ${udpUnverifiedCount} UDP/unverified • India preferred",
+            "${servers.size} VPN Gate listing(s) • ${reachableTcpCount} TCP port(s) responding • ${uncheckedCount} not checked • all countries",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -81,8 +106,20 @@ fun IndiaServersScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(servers, key = { it.address }) { server ->
+            if (visibleServers.isEmpty()) {
+                Text(
+                    "No servers match \"$normalizedQuery\". Try a country name (Japan), country code (JP), server name or IP.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            } else {
+                Text(
+                    "Showing ${visibleServers.size} matching server(s)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(visibleServers, key = { it.address }) { server ->
                     val isSelected = selectedServer?.address == server.address
                     Card(Modifier.fillMaxWidth()) {
                         Column(
@@ -100,7 +137,7 @@ fun IndiaServersScreen(
                                         when (server.isReachable) {
                                             true -> "TCP port responding • ${server.measuredLatencyMs ?: "?"} ms connect time"
                                             false -> "TCP port not responding • may be offline"
-                                            null -> "UDP / reachability not verified"
+                                            null -> "Reachability not checked"
                                         },
                                         color = when (server.isReachable) {
                                             true -> MaterialTheme.colorScheme.primary
@@ -132,6 +169,7 @@ fun IndiaServersScreen(
                             }
                         }
                     }
+                }
                 }
             }
         }
